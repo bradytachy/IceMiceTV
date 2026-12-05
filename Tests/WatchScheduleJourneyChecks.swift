@@ -42,12 +42,84 @@ private actor DelayedResponse {
                       clubTimeZone: TimeZone(identifier: "America/Chicago")!)!
     }
 
+    static func checkRememberedSheet(_ resolver: ScheduledRinkResolver, surfaces: [Surface], now: Date) async {
+        let suite = "test.icemicetv.sheet." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let team = favorite(40, "Blue"), other = favorite(41, "Blue")
+        let chooser = RinkChooser(surfaces: surfaces)
+        let table = elements(NSTableView.self, in: chooser.view).first!
+        let remember = button("Remember this sheet for this team", in: chooser.view)
+        var play: NSButton { button("Play on A", in: chooser.view) }
+        var played: [Int] = []
+        var lookup: WatchScheduleLookup?
+        func open(_ favorite: ScoreFavorite, _ location: String) async {
+            lookup?.cancel()
+            // Start a fresh lookup with the same defaults to exercise restoration from disk-backed preferences.
+            lookup = WatchScheduleLookup(resolver: resolver, preferences: defaults) { _, _ in
+                [ScheduledTeamGame(id: "second-day", opponent: "Opponent TBD", startsAt: nil,
+                                   location: location, address: "Sun Prairie, WI", status: .scheduled,
+                                   scheduledDay: DateInterval(start: now, duration: 86400))]
+            }
+            var ready = false
+            lookup?.start(favorite, now: now) { result in
+                chooser.prepare(pane: 0, selected: nil, team: result) { id in
+                    if let id { played.append(id) }
+                }
+                if case .loading = result.match { return }
+                precondition(result.detail.contains("Sun Prairie Ice Arena") && result.detail.contains("Time TBD"))
+                ready = true
+            }
+            await until("Sheet preference test never received the published fixture") { ready }
+        }
+        func select(_ text: String) {
+            let row = (0..<table.numberOfRows).first { index in
+                guard let cell = table.delegate?.tableView?(table, viewFor: table.tableColumns[0], row: index) ?? nil else { return false }
+                return elements(NSTextField.self, in: cell).contains { $0.stringValue.contains(text) }
+            }!
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+
+        await open(team, "Sun Prairie")
+        precondition(table.numberOfRows == 2 && table.selectedRow == -1 && !remember.isHidden && played.isEmpty)
+        select("Tubbs")
+        remember.performClick(nil)
+        play.performClick(nil)
+        precondition(played == [1831])
+        await open(team, "Sun Prarie")
+        precondition(table.numberOfRows == 2 && table.selectedRow >= 0 && remember.state == .on && play.isEnabled)
+        precondition(played == [1831])
+        play.performClick(nil)
+        precondition(played == [1831, 1831])
+
+        await open(other, "Sun Prairie")
+        precondition(table.selectedRow == -1 && remember.state == .off)
+        await open(team, "Sun Prairie Ice Arena · Cardinal Rink")
+        precondition(table.numberOfRows == 1 && remember.isHidden && play.isEnabled)
+        play.performClick(nil)
+        precondition(played.last == 1830)
+        await open(team, "Sun Prairie Ice Arena Rink 9")
+        precondition(remember.isHidden && table.selectedRow == -1)
+        await open(team, "Sun Prairie")
+        select("Cardinal")
+        play.performClick(nil)
+        await open(team, "Sun Prairie")
+        play.performClick(nil)
+        precondition(played.suffix(2) == [1830, 1830])
+        remember.performClick(nil)
+        play.performClick(nil)
+        await open(team, "Sun Prairie")
+        precondition(table.selectedRow == -1 && remember.state == .off && !play.isEnabled)
+        lookup?.cancel()
+    }
+
     static func main() async throws {
         _ = NSApplication.shared
         let now = ISO8601DateFormatter().date(from: "2026-12-05T18:30:00Z")!
         let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         let surfaces = try JSONDecoder().decode([Surface].self, from: Data(contentsOf: base.appendingPathComponent("surfaces.json")))
         let resolver = ScheduledRinkResolver(surfaces: surfaces, catalogData: try Data(contentsOf: base.appendingPathComponent("data/catalog.js")))
+        await checkRememberedSheet(resolver, surfaces: surfaces, now: now)
         let opponent = "Ice Cats"
         let fixture = ScheduledTeamGame(id: "registered", opponent: opponent, startsAt: now, location: "Ice Arena", address: nil, status: .scheduled)
         let dateOnlyFinal = ScheduledTeamGame(id: "club", opponent: opponent, startsAt: nil, location: "Ice Arena", address: nil,

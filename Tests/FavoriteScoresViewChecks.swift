@@ -13,7 +13,11 @@ import AppKit
         var asOf = Date()
         var opened: [URL] = []
         var searched = false
-        let view = FavoriteScoresView(store: store, loadFinals: { favorite in
+        let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
+        let catalog = try! Data(contentsOf: resources.appendingPathComponent("data/catalog.js"))
+        let surfaces = try! JSONDecoder().decode([Surface].self, from: Data(contentsOf: resources.appendingPathComponent("surfaces.json")))
+        let scheduledRinks = ScheduledRinkResolver(surfaces: surfaces, catalogData: catalog)
+        let view = FavoriteScoresView(store: store, scheduledRinks: scheduledRinks, loadFinals: { favorite in
             try await withCheckedThrowingContinuation { pending[favorite.name] = $0 }
         }, loadSchedule: { favorite, now in
             precondition(favorite.kind == .team && schedule == nil)
@@ -96,12 +100,12 @@ import AppKit
         until { labels().contains(title) }
         precondition(labels().contains("Next scheduled game") && labels().contains("Recent finals") && labels().contains("Checking schedule…"))
         let next = ScheduledTeamGame(id: "cup-game", opponent: "Bears", startsAt: asOf.addingTimeInterval(3600),
-                                     location: "North Ice", address: nil, status: .scheduled, sourceURL: URL(string: url))
+                                     location: "Sun Prarie", address: "Sun Prairie WI", status: .scheduled, sourceURL: URL(string: url))
         schedule!.resume(returning: [next])
         schedule = nil
         until { labels().contains("vs. Bears") }
         let zone = team.clubTimeZone!.abbreviation(for: next.startsAt!)!
-        precondition(labels().contains { $0.contains("North Ice") && $0.contains(zone) })
+        precondition(labels().contains { $0.contains("Sun Prairie Ice Arena") && $0.contains("Sheet TBD") && $0.contains(zone) })
         button("View on GameSheet")!.performClick(nil)
         precondition(opened.last?.absoluteString == url && scheduleRequests == 1)
         precondition(labels().contains("Favorite teams") && labels().contains("Favorite leagues and tournaments"))

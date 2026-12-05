@@ -273,6 +273,7 @@ final class FavoriteScoresView: NSView {
     private let store: ScoreFavorites
     private let loadFinals: LoadFinals
     private let loadSchedule: LoadSchedule
+    private let scheduledRinks: ScheduledRinkResolver?
     private let openURL: (URL) -> Void
     private let openClub: (URL) -> Void
     private let list = FavoriteList()
@@ -281,6 +282,7 @@ final class FavoriteScoresView: NSView {
     private var active = false
 
     init(store: ScoreFavorites = ScoreFavorites(defaults: UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!),
+         scheduledRinks: ScheduledRinkResolver? = nil,
          loadFinals: @escaping LoadFinals = { try await $0.recent() },
          loadSchedule: @escaping LoadSchedule = { try await WatchSchedules.games($0, $1) },
          openClub: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -288,6 +290,7 @@ final class FavoriteScoresView: NSView {
         self.store = store
         self.loadFinals = loadFinals
         self.loadSchedule = loadSchedule
+        self.scheduledRinks = scheduledRinks
         self.openURL = openURL
         self.openClub = openClub
         super.init(frame: .zero)
@@ -455,8 +458,13 @@ final class FavoriteScoresView: NSView {
         }
         rows.addArrangedSubview(line)
         line.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
-        let place = game.location.isEmpty ? "Rink TBD" : game.location
-        let details = [game.displayTime(in: favorite.clubTimeZone ?? .current), place].compactMap { $0 }
+        let match = scheduledRinks?.match(location: game.location, address: game.address)
+        let place = match?.displayLocation ?? game.location
+        var details = [game.displayTime(in: favorite.clubTimeZone ?? .current), place.isEmpty ? "Rink TBD" : place].compactMap { $0 }
+        if let match, match.preferenceVenueKey != nil,
+           case let .candidates(sheets) = match.resolution, sheets.count > 1 {
+            details.append("Sheet TBD")
+        }
         let metadata = NSTextField(wrappingLabelWithString: details.joined(separator: " · "))
         metadata.textColor = .secondaryLabelColor
         metadata.font = .systemFont(ofSize: 12)

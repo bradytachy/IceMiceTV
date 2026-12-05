@@ -13,6 +13,11 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         let title: String
         let detail: String
         let match: Match
+        struct SheetPreference {
+            let savedID: Int?
+            let save: (Int?) -> Void
+        }
+        var sheetPreference: SheetPreference? = nil
     }
 
     private let surfaces: [Surface]
@@ -23,6 +28,7 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
     private var suggestedIDs: Set<Int>?
     private var loading = false
     private let gameTitle = NSTextField(wrappingLabelWithString: "")
+    private let remember = NSButton(checkboxWithTitle: "Remember this sheet for this team", target: nil, action: nil)
     private let gameDetail = NSTextField(wrappingLabelWithString: "")
     private let summary = NSStackView()
     private var normalSearchTop: NSLayoutConstraint!
@@ -59,6 +65,8 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         summary.spacing = 3
         summary.addArrangedSubview(gameTitle)
         summary.addArrangedSubview(gameDetail)
+        remember.toolTip = "When you click Play, save this choice for games that list only this arena. Uncheck to forget it."
+        summary.addArrangedSubview(remember)
         search.placeholderString = "Search venues, surfaces or cities"
         search.setAccessibilityLabel("Find a surface")
         search.delegate = self
@@ -145,6 +153,13 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         summary.isHidden = team == nil
         gameTitle.stringValue = team?.title ?? ""
         gameDetail.stringValue = team?.detail ?? ""
+        let preference = team?.sheetPreference
+        remember.isHidden = preference == nil
+        remember.state = .off
+        if let id = preference?.savedID, suggestedIDs?.contains(id) == true {
+            preferred = id
+            remember.state = .on
+        }
         (team == nil ? normalSearchTop : gameSearchTop)?.isActive = true
         let size = team == nil ? NSSize(width: 410, height: 316) : NSSize(width: 440, height: 390)
         preferredContentSize = size
@@ -196,6 +211,7 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     @objc private func showAllRinks() {
         suggestedIDs = nil
+        remember.isHidden = true
         searchAll.isHidden = true
         search.stringValue = ""
         filter(preferred: nil)
@@ -206,6 +222,7 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private func syncPlay() {
         play.isEnabled = onPick != nil && !loading && rows.indices.contains(table.selectedRow)
+        remember.isEnabled = play.isEnabled
     }
 
     private func select(_ row: Int) {
@@ -253,7 +270,11 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     @objc private func playSelected() {
         guard play.isEnabled, rows.indices.contains(table.selectedRow) else { return }
-        onPick?(surfaces[rows[table.selectedRow]].id)
+        let id = surfaces[rows[table.selectedRow]].id
+        if suggestedIDs?.contains(id) == true {
+            teamContext?.sheetPreference?.save(remember.state == .on ? id : nil)
+        }
+        onPick?(id)
     }
     @objc private func clearRink() {
         if stop.isEnabled { onPick?(nil) }

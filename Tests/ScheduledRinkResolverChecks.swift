@@ -16,6 +16,13 @@ import Foundation
         check("Sun Prairie Ice Arena / Sheet B", .exact(1831))
         check("Sun Prairie Ice Arena", .candidates([1830, 1831]))
         check("Sun Prairie", .candidates([1830, 1831]), address: "Sun Prairie, WI")
+        check("Sun Prarie", .candidates([1830, 1831]))
+        check("SUN PRARIE", .candidates([1830, 1831]), address: "Sun Prarie, WI")
+        check("Sun Prarie – Rink A", .exact(1830), address: "Sun Prairie, WI")
+        check("Sun Prairie, WI / Tubbs", .exact(1831))
+        check("Sun Prairie A, Wisconsin", .exact(1830))
+        check("Sun Prairie, Ohio", .unmatched)
+        check("Sun Prairie - Rink 9", .candidates([1830, 1831]))
         check("Sun Prairie Ice Arena - Rink 9", .candidates([1830, 1831]))
         check("New Richmond Sports Center", .exact(860))
         check("New Richmond Sports Complex", .exact(860), address: "450 Sports Center Road, New Richmond, WI 54017")
@@ -27,6 +34,24 @@ import Foundation
         for generic in ["", "TBD", "Main Rink", "Rink A", "Cardinal", "Unlisted Practice Facility"] {
             check(generic, .unmatched)
         }
+
+        let building = live.match(location: "Sun Prairie")
+        precondition(building.venueName == "Sun Prairie Ice Arena" && building.displayLocation == building.venueName)
+        precondition(building.preferenceVenueKey != nil)
+        for label in ["Sun Prarie", "Sun Prairie, WI", "Sun Prairie Ice Arena"] {
+            let match = live.match(location: label, address: "Sun Prarie WI")
+            precondition(match.displayLocation == building.displayLocation && match.preferenceVenueKey == building.preferenceVenueKey)
+        }
+        let sheet = live.match(location: "Sun Prarie Cardinal", address: "838 Grove St, Sun Prarie WI")
+        precondition(sheet.resolution == .exact(1830) && sheet.preferenceVenueKey == nil)
+        precondition(sheet.displayLocation == "Sun Prairie Ice Arena · Rink A - Cardinal Rink")
+        let shortB = live.match(location: "Sun Prairie WI · Sheet B")
+        precondition(shortB.resolution == .exact(1831) && shortB.displayLocation.contains("Tubbs"))
+        for unknown in ["Sun Prairie Ice Arena Rink 9", "Sun Prairie High School", "Unlisted Pavilion"] {
+            let match = live.match(location: unknown)
+            precondition(match.preferenceVenueKey == nil && match.displayLocation == unknown)
+        }
+        precondition(live.match(location: "New Richmond Sports Complex", address: "450 Sports Center Road New Richmond WI").preferenceVenueKey != nil)
 
         let records: [[String: Any]] = [
             ["name": "Memorial Arena", "city": "Springfield", "state": "Massachusetts", "address": "10 Maple St",
@@ -43,6 +68,10 @@ import Foundation
         let data = try JSONSerialization.data(withJSONObject: ["venues": records])
         let testSurfaces = (1...6).map { Surface(id: $0, label: "Test", location: nil) }
         let test = ScheduledRinkResolver(surfaces: testSurfaces, catalogData: data)
+        let duplicate = test.match(location: "Memorial Arena")
+        precondition(duplicate.venueName == nil && duplicate.preferenceVenueKey == nil)
+        let cityOnly = test.match(location: "Springfield", address: "Springfield, IL")
+        precondition(cityOnly.resolution == .candidates([4]) && cityOnly.preferenceVenueKey == nil && cityOnly.displayLocation == "Springfield")
         precondition(test.resolve(location: "Memorial Arena Rink 1") == .candidates([1, 4]))
         precondition(test.resolve(location: "Memorial Arena", address: "10 Maple Street, Springfield") == .candidates([1, 4]))
         precondition(test.resolve(location: "Memorial Arena", address: "Springfield, IL") == .exact(4))

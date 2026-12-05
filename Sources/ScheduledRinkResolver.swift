@@ -21,12 +21,20 @@ struct ScheduledRinkResolver {
         }
     }
 
+    struct Match {
+        let resolution: Resolution
+        let displayLocation: String
+        let venueName: String?
+        let preferenceVenueKey: String?
+    }
+
     private struct Directory: Decodable {
         struct Site: Decodable {
             struct Feed: Decodable {
                 let id: Int
                 let name, sports, modes: String
             }
+            let id: Int?
             let name: String
             let city, state, address: String?
             let surfaces: [Feed]
@@ -37,6 +45,7 @@ struct ScheduledRinkResolver {
     private struct Sheet {
         let id: Int
         let canTune: Bool
+        let name: String
         let names: [[String]]
 
         func matches(_ input: [String]) -> Bool {
@@ -51,6 +60,8 @@ struct ScheduledRinkResolver {
     }
 
     private struct Site {
+        let name: String
+        let key: String?
         let names: [[String]]
         let city, state, street: [String]
         let sheets: [Sheet]
@@ -69,7 +80,7 @@ struct ScheduledRinkResolver {
                 guard feed.id > 0, Self.words(feed.sports).contains("hockey") else { return nil }
                 let canTune = allowed.contains(feed.id) && Self.words(feed.modes).contains("live")
                 let aliases = [feed.name] + feed.name.components(separatedBy: " - ")
-                return Sheet(id: feed.id, canTune: canTune, names: aliases.map { Self.sheetWords(Self.words($0)) })
+                return Sheet(id: feed.id, canTune: canTune, name: feed.name, names: aliases.map { Self.sheetWords(Self.words($0)) })
             }
             guard !sheets.isEmpty else { return nil }
             let name = Self.words(venue.name)
@@ -82,21 +93,29 @@ struct ScheduledRinkResolver {
             // still identify this building. Never associate the alias with a particular team.
             if name == ["new", "richmond", "youth", "hockey", "association"], city == ["new", "richmond"],
                state == ["wisconsin"], street == ["450", "sports", "center", "rd"] {
-                names.append(["new", "richmond", "sports", "center"])
+                names += [["new", "richmond", "sports", "center"], ["new", "richmond", "sports", "complex"]]
             }
-            return Site(names: names, city: city, state: state, street: street, sheets: sheets)
+            let key = venue.id.flatMap { $0 > 0 ? "livebarn/venue/\($0)" : nil }
+            return Site(name: venue.name, key: key, names: names, city: city, state: state, street: street, sheets: sheets)
         }
     }
 
     func resolve(location: String, address: String? = nil) -> Resolution {
-        guard location.count <= 512, (address?.count ?? 0) <= 512 else { return .unmatched }
+        match(location: location, address: address).resolution
+    }
+
+    func match(location: String, address: String? = nil) -> Match {
+        func unresolved(_ result: Resolution = .unmatched) -> Match {
+            Match(resolution: result, displayLocation: location, venueName: nil, preferenceVenueKey: nil)
+        }
+        guard location.count <= 512, (address?.count ?? 0) <= 512 else { return unresolved() }
         let place = Self.words(location)
         let address = Self.streetWords(address ?? "")
-        guard !place.isEmpty || address.first?.first?.isNumber == true else { return .unmatched }
+        guard !place.isEmpty || address.first?.first?.isNumber == true else { return unresolved() }
         let hasStreet = address.first?.first?.isNumber == true
         let publishedRegion = Self.region(in: address)
         var named: [(site: Site, sheet: [String])] = []
-        var nearby: [Site] = []
+        var nearby: [(site: Site, sheet: [String])] = []
         for site in sites {
             let sameStreet = hasStreet && !site.street.isEmpty && address.starts(with: site.street)
             let addressPlace = sameStreet ? Array(address.dropFirst(site.street.count)) : address
@@ -107,7 +126,14 @@ struct ScheduledRinkResolver {
             // or street does not establish that this is its rink.
             if !addressPlace.isEmpty && !cityConfirmed && !Self.isRegionOnly(addressPlace) { continue }
             if let name = site.names.first(where: { place.starts(with: $0) }) {
-                named.append((site, Array(place.dropFirst(name.count))))
+                if let sheet = Self.qualifier(in: place.dropFirst(name.count), state: site.state) {
+                    named.append((site, sheet))
+                }
+            } else if !site.city.isEmpty, place.starts(with: site.city),
+                      cityConfirmed || site.city.count > 1 || place.count > site.city.count {
+                if let sheet = Self.qualifier(in: place.dropFirst(site.city.count), state: site.state) {
+                    nearby.append((site, sheet))
+                }
             } else if sameStreet && cityConfirmed {
                 // A known civic address can identify an alternative building name. Preserve any
                 // explicit sheet qualifier, including an unknown one, to avoid tuning the wrong ice.
@@ -119,23 +145,60 @@ struct ScheduledRinkResolver {
                 } else {
                     named.append((site, place))
                 }
-            } else if !site.city.isEmpty, place.starts(with: site.city),
-                      cityConfirmed || site.city.count > 1 || place.count > site.city.count {
-                nearby.append(site)
             }
         }
-        guard named.count == 1, let match = named.first else {
-            if named.isEmpty { return Self.choices(nearby) }
-            let matchingSheets = named.flatMap { site, sheet in
+        let options = named.isEmpty ? nearby : named
+        guard options.count == 1, let match = options.first else {
+            let possible = options.flatMap { site, sheet in
                 sheet.isEmpty ? site.sheets : site.sheets.filter { $0.matches(sheet) }
             }
-            return matchingSheets.isEmpty ? Self.choices(named.map(\.site)) : Self.choices(matchingSheets)
+            return unresolved(possible.isEmpty ? Self.choices(options.map(\.site)) : Self.choices(possible))
         }
-        let venue = match.site
-        let matches = match.sheet.isEmpty ? venue.sheets : venue.sheets.filter { $0.matches(match.sheet) }
-        if matches.count == 1, let sheet = matches.first { return sheet.canTune ? .exact(sheet.id) : .unmatched }
-        if matches.isEmpty { return Self.choices([venue]) }
-        return Self.choices(matches)
+        let site = match.site
+        if named.isEmpty, !hasStreet, match.sheet.isEmpty {
+            // A town can be shorthand for its municipal arena. A different venue in the
+            // same town remains a suggestion even when it is the catalog's sole live feed.
+            let facility = site.names[0]
+            let generic = ["ice", "arena", "rink", "center", "centre", "sports", "complex"]
+            let suffix = facility.dropFirst(site.city.count)
+            if !facility.starts(with: site.city) || !suffix.allSatisfy(generic.contains) {
+                return unresolved(Self.choices([site]))
+            }
+        }
+        let sheets = match.sheet.isEmpty ? site.sheets : site.sheets.filter { $0.matches(match.sheet) }
+        guard !sheets.isEmpty else {
+            // A different facility or sheet can share the town prefix (e.g. “Sun Prairie High School”).
+            return unresolved(Self.choices([site]))
+        }
+        let resolution: Resolution
+        if sheets.count == 1, let sheet = sheets.first {
+            resolution = sheet.canTune ? .exact(sheet.id) : .unmatched
+        } else {
+            resolution = Self.choices(sheets)
+        }
+        let display: String
+        if match.sheet.isEmpty { display = site.name }
+        else if sheets.count == 1 { display = site.name + " · " + sheets[0].name }
+        else { display = location }
+        return Match(resolution: resolution, displayLocation: display, venueName: site.name,
+                     preferenceVenueKey: match.sheet.isEmpty ? site.key : nil)
+    }
+
+    /// A location can append the state before or after its sheet, as in “Sun Prairie, WI – Cardinal”.
+    /// If the published state identifies another place, exclude this venue.
+    private static func qualifier(in suffix: ArraySlice<String>, state: [String]) -> [String]? {
+        let words = Array(suffix)
+        for count in (1...3).reversed() where count <= words.count {
+            let prefix = words.prefix(count).joined(separator: " ")
+            if let region = regionsByCode[prefix] ?? (regionCodes[prefix] != nil ? prefix : nil) {
+                return region == state.joined(separator: " ") ? Array(words.dropFirst(count)) : nil
+            }
+            let ending = words.suffix(count).joined(separator: " ")
+            if let region = regionsByCode[ending] ?? (regionCodes[ending] != nil ? ending : nil) {
+                return region == state.joined(separator: " ") ? Array(words.dropLast(count)) : nil
+            }
+        }
+        return words
     }
 
     private static func choices(_ sites: [Site]) -> Resolution { choices(sites.flatMap(\.sheets)) }
@@ -172,9 +235,14 @@ struct ScheduledRinkResolver {
     }
 
     private static func words(_ text: String) -> [String] {
-        text.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive],
+        var words = text.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive],
                      locale: Locale(identifier: "en_US_POSIX"))
             .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        // Correct this specific city spelling in both the schedule label and the civic address.
+        for index in words.indices.dropFirst() where words[index - 1] == "sun" && words[index] == "prarie" {
+            words[index] = "prairie"
+        }
+        return words
     }
 
     private static func sheetWords(_ input: [String]) -> [String] {

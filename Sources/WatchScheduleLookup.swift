@@ -6,11 +6,13 @@ final class WatchScheduleLookup {
     typealias Load = (ScoreFavorite, Date) async throws -> [ScheduledTeamGame]
     private let resolver: ScheduledRinkResolver
     private let load: Load
+    private let preferences: UserDefaults?
     private var request: UUID?
     private var task: Task<Void, Never>?
 
-    init(resolver: ScheduledRinkResolver, load: @escaping Load = WatchSchedules.games) {
+    init(resolver: ScheduledRinkResolver, preferences: UserDefaults? = nil, load: @escaping Load = WatchSchedules.games) {
         self.resolver = resolver
+        self.preferences = preferences
         self.load = load
     }
 
@@ -49,20 +51,44 @@ final class WatchScheduleLookup {
         if let time = game.displayTime(in: favorite.clubTimeZone ?? .current) {
             lines.append((game.status == .live ? "Live · " : "Scheduled · ") + time)
         }
-        if !game.location.isEmpty { lines.append(game.location) }
+        let venue = resolver.match(location: game.location, address: game.address)
+        if !venue.displayLocation.isEmpty { lines.append(venue.displayLocation) }
         let match: RinkChooser.TeamContext.Match
-        switch resolver.resolve(location: game.location, address: game.address) {
+        var preference: RinkChooser.TeamContext.SheetPreference?
+        switch venue.resolution {
         case .exact(let id):
-            match = game.startsAt == nil ? .candidates([id]) : .exact(id)
+            // With a pending time, a published sheet still identifies the right feed.
+            let dateOnlyBuilding = game.startsAt == nil && venue.preferenceVenueKey != nil
+            match = dateOnlyBuilding ? .candidates([id]) : .exact(id)
         case .candidates(let ids):
             match = .candidates(ids)
-            lines.append("Confirm the ice sheet for this game.")
+            if let venueKey = venue.preferenceVenueKey {
+                preference = sheetPreference(favorite: favorite.id, venueKey: venueKey, candidates: ids)
+            }
+            lines.append(preference?.savedID == nil ? "Confirm the ice sheet for this game." : "Your saved sheet is selected.")
         case .unmatched:
             match = .manual
             lines.append(game.location.isEmpty ? "The rink hasn’t been posted. Choose a rink if you know it." : "No matching live feed was found. You can search all rinks.")
         }
         return .init(title: favorite.name + " vs. " + game.opponent,
-                     detail: lines.joined(separator: "\n"), match: match)
+                     detail: lines.joined(separator: "\n"), match: match, sheetPreference: preference)
+    }
+
+    private func sheetPreference(favorite: String, venueKey: String, candidates: [Int]) -> RinkChooser.TeamContext.SheetPreference? {
+        guard let preferences, let token = request else { return nil }
+        let key = "watch.preferredSheets"
+        let records = preferences.dictionary(forKey: key) as? [String: [String: Int]] ?? [:]
+        let saved = records[favorite]?[venueKey].flatMap { candidates.contains($0) ? $0 : nil }
+        return .init(savedID: saved) { [weak self] id in
+            guard self?.request == token else { return }
+            if let id, !candidates.contains(id) { return }
+            var records = preferences.dictionary(forKey: key) as? [String: [String: Int]] ?? [:]
+            var venues = records[favorite] ?? [:]
+            venues[venueKey] = id
+            records[favorite] = venues.isEmpty ? nil : venues
+            if records.isEmpty { preferences.removeObject(forKey: key) }
+            else { preferences.set(records, forKey: key) }
+        }
     }
 }
 
@@ -110,6 +136,11 @@ enum WatchSchedules {
     /// Match the same opponent and kickoff before combining two independent schedules.
     /// A published final, postponement, or cancellation supersedes the club's original fixture.
     static func reconcile(_ registered: [ScheduledTeamGame], _ season: [ScheduledTeamGame]) -> [ScheduledTeamGame] {
+        func venueWords(_ name: String) -> [Substring] {
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                         locale: Locale(identifier: "en_US_POSIX"))
+                .split { !$0.isLetter && !$0.isNumber }
+        }
         var remaining = season
         var games: [ScheduledTeamGame] = []
         for game in registered {
@@ -135,9 +166,12 @@ enum WatchSchedules {
             guard matches.count == 1, let index = matches.first else { games.append(game); continue }
             let club = remaining.remove(at: index)
             let finished = [ScheduledTeamGame.Status.final, .postponed, .canceled].contains(club.status)
-            // Club pages can supply a street address while GameSheet identifies an individual sheet.
+            // For the same fixture, either provider can expand the city or arena with its sheet.
+            // Retain GameSheet's spelling when the published locations disagree.
+            let primary = venueWords(game.location), secondary = venueWords(club.location)
+            let expandsLocation = secondary.count > primary.count && secondary.starts(with: primary)
             games.append(ScheduledTeamGame(id: game.id, opponent: game.opponent, startsAt: time,
-                                            location: game.location.isEmpty ? club.location : game.location,
+                                            location: expandsLocation ? club.location : game.location,
                                             address: game.address ?? club.address,
                                             status: finished && game.status != .live ? club.status : game.status,
                                             sourceURL: game.sourceURL ?? club.sourceURL))

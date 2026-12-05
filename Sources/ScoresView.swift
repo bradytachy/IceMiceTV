@@ -10,7 +10,8 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     private lazy var rinkScores = RinkScoresView { [weak self] url in self?.load(url) }
     private lazy var rinkWidth = rinkScores.widthAnchor.constraint(equalTo: widthAnchor)
     private let store: ScoreFavorites
-    private lazy var favorites = FavoriteScoresView(store: store, openURL: { [weak self] url in
+    private let scheduledRinks: ScheduledRinkResolver?
+    private lazy var favorites = FavoriteScoresView(store: store, scheduledRinks: scheduledRinks, openURL: { [weak self] url in
         self?.load(url)
     }, searchDirectory: { [weak self] _ in self?.openDirectory() })
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -26,7 +27,8 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     private var failedURL: URL?
     private var lastDisplayedURL: URL?
 
-    init(frame: NSRect = .zero, store: ScoreFavorites) {
+    init(frame: NSRect = .zero, store: ScoreFavorites, scheduledRinks: ScheduledRinkResolver? = nil) {
+        self.scheduledRinks = scheduledRinks
         self.store = store
         super.init(frame: frame)
         favorites.didChangeFavorites = { [weak self] in self?.openHome() }

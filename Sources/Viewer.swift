@@ -37,6 +37,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private let privatePrefs = UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!
     private lazy var scoreFavorites = ScoreFavorites(defaults: privatePrefs)
     private var surfaces: [Surface] = []
+    private lazy var scheduledRinks = ScheduledRinkResolver(surfaces: surfaces)
     private var byID: [Int: Surface] = [:]
     private var flow = FeedQueue()
     private lazy var signInSheet = LiveBarnSignInSheet { [weak self] pane in self?.cancelSignIn(pane) }
@@ -302,7 +303,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private func selectTab(_ index: Int, scoresRink: Int? = nil, favorite: ScoreFavorite? = nil) {
         if index != 1 && rinkPopover.isShown { closeRinkChooser() }
         if index == 2 {
-            let scores = scoresTab.view as? ScoresView ?? ScoresView(store: scoreFavorites)
+            let scores = scoresTab.view as? ScoresView ?? ScoresView(store: scoreFavorites, scheduledRinks: scheduledRinks)
             if scoresTab.view !== scores { scoresTab.view = scores }
             if let scoresRink {
                 scores.openRink(flow.targets.map { id in id.flatMap { byID[$0] } }, pane: scoresRink)
@@ -481,7 +482,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         guard selectors.indices.contains(pane) else { return }
         closeRinkChooser()
         if scheduleLookup == nil {
-            scheduleLookup = WatchScheduleLookup(resolver: ScheduledRinkResolver(surfaces: surfaces))
+            scheduleLookup = WatchScheduleLookup(resolver: scheduledRinks, preferences: privatePrefs)
         }
         scheduleLookup?.start(favorite) { [weak self] context in
             guard let self else { return }

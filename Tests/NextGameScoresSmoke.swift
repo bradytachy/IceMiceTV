@@ -15,10 +15,28 @@ import Foundation
         }
     }
 
+    private static func checkVenueSpecificity() throws {
+        let time = Date(timeIntervalSince1970: 1_700_000_000)
+        func game(_ id: String, _ location: String) -> ScheduledTeamGame {
+            ScheduledTeamGame(id: id, opponent: "Visitors", startsAt: time, location: location,
+                              address: nil, status: .scheduled)
+        }
+        let short = "Sun Prairie", full = "Sun Prairie Ice Arena – Cardinal Rink"
+        for (registered, club, expected) in [(short, full, full), (full, short, full),
+            ("SUN-PRAIRIE", full, full), ("Lake", "Lakeland Arena", "Lake"),
+            ("Arena · Sheet A", "Arena · Sheet B", "Arena · Sheet A"), ("  ", full, full), (full, "", full)] {
+            let games = WatchSchedules.reconcile([game("registered", registered)], [game("club", club)])
+            guard games.count == 1, games[0].location == expected else {
+                throw Failure("Paired venue names \(registered) and \(club) did not yield \(expected).")
+            }
+        }
+    }
+
     private static func run() async throws {
         let args = Array(CommandLine.arguments.dropFirst())
         guard args == [] || args == ["--fixture"] else { throw Failure("Usage: NextGameScoresSmoke [--fixture]") }
         let fixture = !args.isEmpty
+        try checkVenueSpecificity()
         let stamp = ISO8601DateFormatter()
         let now = fixture ? stamp.date(from: "2026-12-05T21:19:00Z")! : Date()
         for (season, team, label) in [(17096, 604602, "SHAW Pee Wee"), (16881, 602127, "SHAW Squirt B")] {

@@ -1,4 +1,4 @@
-name: Publish IceMiceTV 1.4.1
+name: Publish IceMiceTV 1.4.2
 on:
   push:
     branches: [main, release-candidate]
@@ -6,11 +6,11 @@ on:
       - '.github/workflows/release.yml'
       - 'Tests/**'
       - 'Tools/RefreshGameSheetCatalog.swift'
-      - 'downloads/IceMiceTV-1.4.1-macOS.zip'
-      - 'downloads/IceMiceTV-1.4.1-macOS.zip.sha256'
+      - 'downloads/IceMiceTV-1.4.2-macOS.zip'
+      - 'downloads/IceMiceTV-1.4.2-macOS.zip.sha256'
   workflow_dispatch:
 
-concurrency: publish-icemicetv-1.4.1-${{ github.ref }}
+concurrency: publish-icemicetv-1.4.2-${{ github.ref }}
 permissions:
   contents: write
 
@@ -57,10 +57,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v1.4.1
-          zip=IceMiceTV-1.4.1-macOS.zip
+          tag=v1.4.2
+          zip=IceMiceTV-1.4.2-macOS.zip
           sum="$zip.sha256"
-          sha=c86ba2214b3d9d8776929d2cf081d26d9db3d91db83b89a92586a705f82f69d8
+          sha=06b3a44a1529d9dffa1d8a0b216c9f8b6bffad04c8e6ae81e32dd3d53db97540
           printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
           sha256sum --check "$sum"
           if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
@@ -70,8 +70,8 @@ jobs:
             done
           fi
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.4.1" \
-              --notes "Scores shows each favorite team’s next published matchup alongside recent finals. Open the game or club schedule to verify the opponent, time and venue. Watch and Scores share the same schedule selection. Download the ZIP for an Apple Silicon Mac running macOS 12 or later."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.4.2" \
+              --notes "Watch and Scores expand short schedule locations such as Sun Prairie to the matched arena. A published sheet selects its feed. For an unspecified sheet, Watch can remember your choice for that team at that arena. Download the ZIP for an Apple Silicon Mac running macOS 12 or later."
           fi
           check="$(mktemp -d)"
           gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"

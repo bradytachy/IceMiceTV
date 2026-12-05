@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.4.1 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.1/IceMiceTV-1.4.1-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.1-macOS.zip.sha256) · [Source code for 1.4.1](https://github.com/bradytachy/IceMiceTV/tree/v1.4.1)
+**[Download IceMiceTV 1.4.2 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.2/IceMiceTV-1.4.2-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.2-macOS.zip.sha256) · [Source code for 1.4.2](https://github.com/bradytachy/IceMiceTV/tree/v1.4.2)
 
 ## Fullscreen layouts
 
@@ -49,7 +49,7 @@ This community build is ad hoc signed and has no Apple notarization. If macOS bl
 
 1. In **Scores**, add a **Team** favorite or edit one you already follow. Its GameSheet team link covers that registration. To follow games at other tournaments too, paste the team's public **Crossbar** club schedule and select the club's time zone. On a Crossbar club site, open the team and copy the address of its **Games** page (typically `/team/123/games`).
 2. In **Watch**, select **Rink A** or **Rink B**, then click the team's button. The picker shows the opponent, published game time and venue for a live game or the next scheduled game within four weeks. A game with a scheduled start may stay in the picker during its first 90 minutes. The **Live** label requires a published live status.
-3. If the schedule identifies a single live sheet, it is selected for you. Click **Play on A** or **Play on B** to tune that pane. If the schedule lists only a building or the game time is TBD, choose the sheet yourself. **Search all rinks** opens the full catalog. The other pane can keep playing while you look.
+3. If the schedule identifies a single live sheet, it is selected for you. Click **Play on A** or **Play on B** to tune that pane. For a short location such as “Sun Prairie,” Scores and Watch show the full arena name when the catalog identifies it. If the schedule leaves the sheet open, select one in Watch and check **Remember this sheet for this team** before clicking Play. Watch will preselect it the next time that team has an unspecified sheet at the same arena. A sheet named on the schedule takes priority. **Search all rinks** opens the full catalog. The other pane can keep playing while you look.
 
 Any team favorite can use this workflow. Club schedule links are optional and saved on your Mac. Automatic full-season lookup supports public Crossbar team games pages. Coverage at each venue depends on its published schedule and LiveBarn feeds.
 
