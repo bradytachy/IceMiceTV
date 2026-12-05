@@ -8,10 +8,18 @@ import AppKit
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ScoreFavorites(defaults: defaults)
         var pending: [String: CheckedContinuation<[GameSheetFinals.Row], Error>] = [:]
+        var schedule: CheckedContinuation<[ScheduledTeamGame], Error>?
+        var scheduleRequests = 0
+        var asOf = Date()
         var opened: [URL] = []
         var searched = false
         let view = FavoriteScoresView(store: store, loadFinals: { favorite in
             try await withCheckedThrowingContinuation { pending[favorite.name] = $0 }
+        }, loadSchedule: { favorite, now in
+            precondition(favorite.kind == .team && schedule == nil)
+            asOf = now
+            scheduleRequests += 1
+            return try await withCheckedThrowingContinuation { schedule = $0 }
         }, openClub: { opened.append($0) }, openURL: { opened.append($0) }, searchDirectory: { _ in searched = true })
         func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
         func button(_ title: String) -> NSButton? {
@@ -69,10 +77,15 @@ import AppKit
         let team = store.all[1]
         precondition(team.kind == .team && team.gamesURL.absoluteString.contains("team%5D=7") && changes == 2)
         view.activate()
-        until { pending.count == 2 }
+        until { pending.count == 2 && schedule != nil }
         let savedEditor = ScoreFavoriteEditor(favorite: team, page: nil)
         precondition(savedEditor.clubLink.stringValue == team.clubScheduleURL!.absoluteString)
         precondition(savedEditor.clubZone.titleOfSelectedItem == "America/Chicago")
+        savedEditor.useFoundLink(.init(url: teamPage, name: "Published team name", division: "Pee Wee"))
+        precondition(savedEditor.selection?.clubScheduleURL == team.clubScheduleURL)
+        savedEditor.useFoundLink(.init(url: URL(string: "https://gamesheetstats.com/seasons/12345/teams/8")!,
+                                       name: "Different team", division: "Squirt"))
+        precondition(savedEditor.selection?.clubScheduleURL == nil && savedEditor.clubLink.stringValue.isEmpty)
         button("Club schedule ↗")!.performClick(nil)
         precondition(opened.last == team.clubScheduleURL)
         let url = "https://gamesheetstats.com/seasons/12345/games/123"
@@ -81,6 +94,16 @@ import AppKit
         let title = "SHAW 0 – 7 Sun Prairie"
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
         until { labels().contains(title) }
+        precondition(labels().contains("Next scheduled game") && labels().contains("Recent finals") && labels().contains("Checking schedule…"))
+        let next = ScheduledTeamGame(id: "cup-game", opponent: "Bears", startsAt: asOf.addingTimeInterval(3600),
+                                     location: "North Ice", address: nil, status: .scheduled, sourceURL: URL(string: url))
+        schedule!.resume(returning: [next])
+        schedule = nil
+        until { labels().contains("vs. Bears") }
+        let zone = team.clubTimeZone!.abbreviation(for: next.startsAt!)!
+        precondition(labels().contains { $0.contains("North Ice") && $0.contains(zone) })
+        button("View on GameSheet")!.performClick(nil)
+        precondition(opened.last?.absoluteString == url && scheduleRequests == 1)
         precondition(labels().contains("Favorite teams") && labels().contains("Favorite leagues and tournaments"))
         precondition(labels().contains("Spring Cup") && labels().contains("SHAW") && labels().contains("Pee Wee"))
         precondition(labels().contains("Pee Wee · Dec 5, 2026"))
@@ -101,12 +124,49 @@ import AppKit
         precondition(card.frame.width > 600 && card.frame.height > 90)
         precondition(scoreFrame.minX > 8 && scoreFrame.maxX <= boxFrame.minX && boxFrame.maxX <= card.bounds.maxX)
         view.reload()
-        until { pending.count == 2 }
+        until { pending.count == 2 && schedule != nil }
+        let day = DateInterval(start: asOf.addingTimeInterval(86_400), duration: 86_400)
+        let tbd = ScheduledTeamGame(id: "club", opponent: "TBD", startsAt: nil, location: "", address: nil,
+                                    status: .scheduled, scheduledDay: day, sourceURL: team.clubScheduleURL)
+        schedule!.resume(returning: [tbd])
+        schedule = nil
+        until { labels().contains { $0.contains("Time TBD") && $0.contains("Rink TBD") } }
+        precondition(labels().contains("Loading scores…"))
+        button("View on Crossbar ↗")!.performClick(nil)
+        precondition(opened.last == team.clubScheduleURL)
         view.deactivate()
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
         pending.removeValue(forKey: "Spring Cup")!.resume(returning: [])
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         precondition(button("Box score") == nil)
+        view.activate()
+        until { pending.count == 2 && schedule != nil }
+        schedule!.resume(throwing: URLError(.notConnectedToInternet))
+        schedule = nil
+        until { labels().contains("Schedule unavailable. Try Reload.") }
+        pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
+        pending.removeValue(forKey: "Spring Cup")!.resume(returning: [])
+        until { labels().contains(title) }
+        view.reload()
+        until { pending.count == 2 && schedule != nil }
+        let competing = ScheduledTeamGame(id: "other", opponent: "Coyotes", startsAt: next.startsAt, location: "South Ice",
+                                          address: nil, status: .scheduled)
+        schedule!.resume(returning: [next, competing])
+        schedule = nil
+        until { labels().contains("The schedules list different games at the same time.") }
+        precondition(!labels().contains("vs. Bears") && !labels().contains("vs. Coyotes"))
+        pending.removeValue(forKey: "SHAW")!.resume(returning: [])
+        pending.removeValue(forKey: "Spring Cup")!.resume(returning: [])
+        until { labels().contains("No completed games yet.") }
+        view.reload()
+        until { pending.count == 2 && schedule != nil }
+        view.deactivate()
+        schedule!.resume(returning: [next])
+        schedule = nil
+        pending.removeValue(forKey: "SHAW")!.resume(returning: [])
+        pending.removeValue(forKey: "Spring Cup")!.resume(returning: [])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        precondition(!labels().contains("vs. Bears"))
 
         let edit = ScoreFavoriteEditor(favorite: league, page: nil)
         precondition(edit.alert.buttons.last?.title == "Remove Favorite")
@@ -120,10 +180,11 @@ import AppKit
         for index in 1...12 {
             store.save(ScoreFavorite(kind: .team, name: "Club \(index)", link: "https://gamesheetstats.com/seasons/12345/teams/\(index)")!)
         }
-        let many = FavoriteScoresView(store: store, loadFinals: { _ in [] }, openURL: { _ in }, searchDirectory: { _ in })
+        let many = FavoriteScoresView(store: store, loadFinals: { _ in [] }, loadSchedule: { _,_ in [] }, openURL: { _ in }, searchDirectory: { _ in })
         many.frame.size = NSSize(width: 720, height: 400)
         many.activate()
         until { descendants(many).compactMap { $0 as? NSTextField }.filter { $0.stringValue == "No completed games yet." }.count == 12 }
+        until { descendants(many).compactMap { $0 as? NSTextField }.filter { $0.stringValue == "No upcoming game in the next four weeks." }.count == 12 }
         many.layoutSubtreeIfNeeded()
         let scroller = descendants(many).compactMap { $0 as? NSScrollView }.first!
         let last = descendants(many).compactMap { $0 as? NSBox }.first { $0.accessibilityLabel() == "Club 12" }!

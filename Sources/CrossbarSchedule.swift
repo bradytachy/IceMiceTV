@@ -92,6 +92,7 @@ enum CrossbarSchedule {
     }
 
     static func read(_ data: Data, page: URL, timeZone: TimeZone) throws -> [ScheduledTeamGame] {
+        let publicPage = ScoreFavorite.clubURL(page.absoluteString)
         guard !data.isEmpty, data.count <= byteLimit,
               let raw = String(data: data, encoding: .utf8), !raw.localizedCaseInsensitiveContains("<!ENTITY") else {
             throw LookupError.unrecognized
@@ -168,7 +169,8 @@ enum CrossbarSchedule {
                        opponent, clock, place.venue].joined(separator: "|")
             if uniqueIDs.insert(key).inserted {
                 games.append(ScheduledTeamGame(id: key, opponent: opponent, startsAt: start,
-                                               location: place.venue, address: place.address, status: status, scheduledDay: dateOnly))
+                                               location: place.venue, address: place.address, status: status,
+                                               scheduledDay: dateOnly, sourceURL: publicPage))
             }
         }
         return games

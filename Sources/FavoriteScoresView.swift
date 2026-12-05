@@ -135,9 +135,14 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
 
     func useFoundLink(_ choice: GameSheetFavoriteFinder.Choice) {
         // Preserve a custom display name when reopening the same team in the finder.
-        let original = selection
-        let new = ScoreFavorite(kind: kind.selectedSegment == 0 ? .team : .league, name: choice.name,
+        let type: ScoreFavorite.Kind = kind.selectedSegment == 0 ? .team : .league
+        let original = ScoreFavorite(kind: type, name: name.stringValue, link: link.stringValue, division: division.stringValue)
+        let new = ScoreFavorite(kind: type, name: choice.name,
                                 link: choice.url.absoluteString, division: choice.division)
+        if let original, let new, original.id != new.id {
+            clubLink.stringValue = ""
+            clubZone.selectItem(withTitle: TimeZone.current.identifier)
+        }
         if original?.id != new?.id || name.stringValue.isEmpty {
             name.stringValue = choice.name
             division.stringValue = choice.division
@@ -172,6 +177,7 @@ private final class FavoriteList: NSStackView {
 /// NSBox draws an adaptive background in both light and dark system appearances.
 private final class FavoriteScoreCard: NSBox {
     let rows = NSStackView()
+    let nextGame = NSStackView()
 
     init(favorite: ScoreFavorite, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void, edit: @escaping () -> Void) {
         super.init(frame: .zero)
@@ -216,11 +222,26 @@ private final class FavoriteScoreCard: NSBox {
         header.spacing = 10
         let divider = NSBox()
         divider.boxType = .separator
-        rows.orientation = .vertical
-        rows.alignment = .leading
-        rows.spacing = 8
+        let body = NSStackView()
+        for stack in [body, nextGame, rows] {
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 5
+        }
+        func section(_ title: String, _ items: NSStackView) {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 14, weight: .semibold)
+            body.addArrangedSubview(label)
+            body.addArrangedSubview(items)
+            items.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+        }
+        if favorite.kind == .team {
+            section("Next scheduled game", nextGame)
+            body.setCustomSpacing(14, after: nextGame)
+        }
+        section("Recent finals", rows)
         let content = contentView!
-        for view in [header, divider, rows] as [NSView] {
+        for view in [header, divider, body] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -231,10 +252,10 @@ private final class FavoriteScoreCard: NSBox {
             divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
             divider.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            rows.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 8),
-            rows.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            rows.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            rows.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
+            body.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 10),
+            body.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            body.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
     }
 
@@ -243,30 +264,35 @@ private final class FavoriteScoreCard: NSBox {
 
 final class FavoriteScoresView: NSView {
     typealias LoadFinals = @MainActor (ScoreFavorite) async throws -> [GameSheetFinals.Row]
+    typealias LoadSchedule = @MainActor (ScoreFavorite, Date) async throws -> [ScheduledTeamGame]
+    private typealias Target = (favorite: ScoreFavorite, rows: NSStackView)
 
     var didChangeFavorites: (() -> Void)?
     var hasFavorites: Bool { !store.all.isEmpty }
 
     private let store: ScoreFavorites
     private let loadFinals: LoadFinals
+    private let loadSchedule: LoadSchedule
     private let openURL: (URL) -> Void
     private let openClub: (URL) -> Void
     private let list = FavoriteList()
     private let scroll = NSScrollView()
-    private var pending: Task<Void, Never>?
+    private var pending: [Task<Void, Never>] = []
     private var active = false
 
     init(store: ScoreFavorites = ScoreFavorites(defaults: UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!),
          loadFinals: @escaping LoadFinals = { try await $0.recent() },
+         loadSchedule: @escaping LoadSchedule = { try await WatchSchedules.games($0, $1) },
          openClub: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openURL: @escaping (URL) -> Void, searchDirectory: @escaping (String) -> Void) {
         self.store = store
         self.loadFinals = loadFinals
+        self.loadSchedule = loadSchedule
         self.openURL = openURL
         self.openClub = openClub
         super.init(frame: .zero)
 
-        let heading = NSTextField(labelWithString: "Recent finals")
+        let heading = NSTextField(labelWithString: "Scores")
         heading.font = .systemFont(ofSize: 25, weight: .bold)
         let search = FavoriteScoreButton("Find Scores") { searchDirectory("") }
         search.toolTip = "Search GameSheet for a league or tournament"
@@ -307,8 +333,8 @@ final class FavoriteScoresView: NSView {
 
     func deactivate() {
         active = false
-        pending?.cancel()
-        pending = nil
+        pending.forEach { $0.cancel() }
+        pending.removeAll()
     }
 
     func addFavorite(link: URL?) { edit(nil, link: link) }
@@ -337,9 +363,10 @@ final class FavoriteScoresView: NSView {
 
     func reload() {
         guard active else { return }
-        pending?.cancel()
+        pending.forEach { $0.cancel() }
+        pending.removeAll()
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        var groups: [(ScoreFavorite, NSStackView)] = []
+        var finals: [Target] = [], schedules: [Target] = []
         let favorites = store.all
         for kind in [ScoreFavorite.Kind.team, .league] {
             let members = favorites.filter { $0.kind == kind }
@@ -354,29 +381,51 @@ final class FavoriteScoresView: NSView {
                 list.addArrangedSubview(card)
                 card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
                 Self.status("Loading scores…", in: card.rows)
-                groups.append((favorite, card.rows))
+                finals.append((favorite, card.rows))
+                if favorite.kind == .team {
+                    Self.status("Checking schedule…", in: card.nextGame)
+                    schedules.append((favorite, card.nextGame))
+                }
             }
         }
 
-        guard !groups.isEmpty else { return }
-        // Fetch at most three groups at once. Emit each response as soon as it arrives.
-        pending = Task { @MainActor [weak self, loadFinals] in
-            await withTaskGroup(of: (Int, [GameSheetFinals.Row]?).self) { group in
+        guard !finals.isEmpty else { return }
+        pending.append(Self.load(finals, fetch: loadFinals) { [weak self] target, result in
+            if let result, !result.isEmpty { self?.display(result, in: target.rows) }
+            else { Self.status(result == nil ? "Scores unavailable. Try Reload or open All Games." : "No completed games yet.", in: target.rows) }
+        })
+        if !schedules.isEmpty {
+            let now = Date()
+            pending.append(Self.load(schedules, fetch: { [loadSchedule] in try await loadSchedule($0, now) }) { [weak self] target, games in
+                guard let games else { Self.status("Schedule unavailable. Try Reload.", in: target.rows); return }
+                switch WatchSchedules.featured(in: games, now: now) {
+                case .game(let game): self?.display(game, favorite: target.favorite, in: target.rows)
+                case .conflicting: Self.status("The schedules list different games at the same time.", in: target.rows)
+                case .empty: Self.status("No upcoming game in the next four weeks.", in: target.rows)
+                }
+            })
+        }
+    }
+
+    // Give finals and schedules independent request limits. Each result updates only its own card section.
+    private static func load<Value>(_ groups: [Target], fetch: @escaping @MainActor (ScoreFavorite) async throws -> Value,
+                                    present: @escaping @MainActor (Target, Value?) -> Void) -> Task<Void, Never> {
+        Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await withTaskGroup(of: (Int, Value?).self) { group in
                 var next = 0
                 func enqueue(_ index: Int) {
                     let favorite = groups[index].0
-                    group.addTask {
-                        let scores = try? await loadFinals(favorite)
-                        return (index, scores)
+                    _ = group.addTaskUnlessCancelled {
+                        return (index, try? await fetch(favorite))
                     }
                 }
                 while next < min(3, groups.count) { enqueue(next); next += 1 }
                 for await (index, result) in group {
-                    guard !Task.isCancelled, let self else { group.cancelAll(); return }
-                    let rows = groups[index].1
-                    rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-                    if let result, !result.isEmpty { self.display(result, in: rows) }
-                    else { Self.status(result == nil ? "Scores unavailable. Try Reload or open All Games." : "No completed games yet.", in: rows) }
+                    guard !Task.isCancelled else { group.cancelAll(); return }
+                    let target = groups[index]
+                    target.rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                    present(target, result)
                     if next < groups.count { enqueue(next); next += 1 }
                 }
             }
@@ -387,6 +436,33 @@ final class FavoriteScoresView: NSView {
         let label = NSTextField(labelWithString: string)
         label.textColor = .secondaryLabelColor
         rows.addArrangedSubview(label)
+    }
+
+    private func display(_ game: ScheduledTeamGame, favorite: ScoreFavorite, in rows: NSStackView) {
+        let opponent = "vs. " + game.opponent
+        let title = NSTextField(labelWithString: game.status == .live ? "Live · " + opponent : opponent)
+        title.font = .systemFont(ofSize: 16, weight: .medium)
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let line = NSStackView(views: [title, NSView()])
+        line.spacing = 8
+        if let url = game.sourceURL {
+            if url == favorite.clubScheduleURL {
+                line.addArrangedSubview(FavoriteScoreButton("View on Crossbar ↗") { [weak self] in self?.openClub(url) })
+            } else if let page = GameSheetScores.destination(for: url) {
+                line.addArrangedSubview(FavoriteScoreButton("View on GameSheet") { [weak self] in self?.openURL(page) })
+            }
+        }
+        rows.addArrangedSubview(line)
+        line.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        let place = game.location.isEmpty ? "Rink TBD" : game.location
+        let details = [game.displayTime(in: favorite.clubTimeZone ?? .current), place].compactMap { $0 }
+        let metadata = NSTextField(wrappingLabelWithString: details.joined(separator: " · "))
+        metadata.textColor = .secondaryLabelColor
+        metadata.font = .systemFont(ofSize: 12)
+        rows.addArrangedSubview(metadata)
+        metadata.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        line.toolTip = "\(favorite.name) \(title.stringValue) · \(metadata.stringValue)"
     }
 
     private func display(_ games: [GameSheetFinals.Row], in rows: NSStackView) {

@@ -47,6 +47,7 @@ import Foundation
         precondition(calls == 5 && byLink.map(\.id) == ["101/1","101/2","101/3","101/5","101/6","101/7"])
         precondition(byLink[0].status == .live && byLink[0].startsAt == now.addingTimeInterval(-1800))
         precondition(byLink[1].opponent == "Reds" && byLink[1].location == "Example Center – North")
+        precondition(byLink[1].sourceURL?.absoluteString == "https://gamesheetstats.com/seasons/101/games/2")
         precondition(byLink[2].location.isEmpty && byLink[2].address == nil)
         let byName = try await GameSheetTeamSchedule.read(named, now: now, fetch: fetch)
         precondition(byName == byLink)

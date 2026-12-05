@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.4.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.0/IceMiceTV-1.4.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.0-macOS.zip.sha256) · [Source code for 1.4.0](https://github.com/bradytachy/IceMiceTV/tree/v1.4.0)
+**[Download IceMiceTV 1.4.1 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.1/IceMiceTV-1.4.1-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.1-macOS.zip.sha256) · [Source code for 1.4.1](https://github.com/bradytachy/IceMiceTV/tree/v1.4.1)
 
 ## Fullscreen layouts
 
@@ -55,7 +55,7 @@ Any team favorite can use this workflow. Club schedule links are optional and sa
 
 ## Find a final score
 
-Open **Scores** to see recent completed games for your favorite teams and leagues. On first use, you’ll see a blank league and tournament search. Search for a league or tournament to browse its results, or use **Open Link…** with a public GameSheet link.
+Open **Scores** to see each favorite team’s next published matchup, game time and venue above its recent finals. Open the schedule source to verify a listing. Favorite leagues and tournaments show recent completed games. On first use, you’ll see a blank league and tournament search. Search for a league or tournament to browse its results, or use **Open Link…** with a public GameSheet link.
 
 To follow a team by name, choose **Add Favorite… → Team → Find My Team…**. Type the club name. Add a division such as `Peewee A` or `Squirt B` to narrow the list. Compare the team, division and competition, select the matching row, then choose **Use This Team → Add Favorite**. You can change its display name before saving.
 

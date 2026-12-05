@@ -13,7 +13,8 @@ schedule=("${model[@]}" Sources/GameSheetTeamSchedule.swift)
 club=("${schedule[@]}" Sources/CrossbarSchedule.swift)
 picker=(Sources/RinkChooser.swift Sources/WatchTeamShortcuts.swift)
 resolver=(Sources/ScheduledRinkResolver.swift)
-editor=("${model[@]}" Sources/GameSheetTeamSearch.swift Sources/GameSheetTeamCatalog.swift
+providers=("${club[@]}" Sources/RinkChooser.swift "${resolver[@]}" Sources/WatchScheduleLookup.swift)
+editor=("${providers[@]}" Sources/GameSheetTeamSearch.swift Sources/GameSheetTeamCatalog.swift
         Sources/GameSheetFavoriteFinder.swift Sources/FavoriteScoresView.swift)
 build_check() {
   local test="$1"
@@ -31,7 +32,7 @@ check ScheduledRinkResolverChecks Sources/RinkChooser.swift "${resolver[@]}"
 check RinkChooserChecks Sources/RinkChooser.swift
 check WatchTeamShortcutsChecks "${model[@]}" "${picker[@]}"
 check WatchLayoutChecks Sources/WatchBoard.swift Sources/WatchPane.swift
-check WatchScheduleJourneyChecks "${club[@]}" "${resolver[@]}" "${picker[@]}" Sources/WatchScheduleLookup.swift
+check WatchScheduleJourneyChecks "${providers[@]}" Sources/WatchTeamShortcuts.swift
 check ScoreFavoritesChecks "${model[@]}"
 check FavoriteScoresViewChecks "${editor[@]}"
 

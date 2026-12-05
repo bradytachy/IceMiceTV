@@ -29,17 +29,12 @@ final class WatchScheduleLookup {
             do {
                 let games = try await load(favorite, now)
                 guard let self, self.request == token, !Task.isCancelled else { return }
-                if let game = GameSheetTeamSchedule.next(in: games, now: now) {
-                    let overlapping = games.filter {
-                        $0.id != game.id && game.startsAt != nil && $0.startsAt == game.startsAt &&
-                            GameSheetTeamSchedule.next(in: [$0], now: now) != nil
-                    }
-                    if overlapping.isEmpty {
-                        present(self.context(for: game, favorite: favorite))
-                    } else {
-                        present(.init(title: favorite.name, detail: "The schedules list different games at the same time. Check the opponent and choose the rink.", match: .manual))
-                    }
-                } else {
+                switch WatchSchedules.featured(in: games, now: now) {
+                case .game(let game):
+                    present(self.context(for: game, favorite: favorite))
+                case .conflicting:
+                    present(.init(title: favorite.name, detail: "The schedules list different games at the same time. Check the opponent and choose the rink.", match: .manual))
+                case .empty:
                     present(.init(title: favorite.name, detail: "No live or upcoming game was found in the next four weeks. You can still choose a rink.", match: .manual))
                 }
             } catch {
@@ -51,17 +46,8 @@ final class WatchScheduleLookup {
 
     private func context(for game: ScheduledTeamGame, favorite: ScoreFavorite) -> RinkChooser.TeamContext {
         var lines: [String] = []
-        if let date = game.startsAt {
-            let stamp = DateFormatter()
-            stamp.dateStyle = .medium
-            stamp.timeStyle = .short
-            lines.append((game.status == .live ? "Live · " : "Scheduled · ") + stamp.string(from: date))
-        }
-        if let day = game.scheduledDay, game.startsAt == nil {
-            let stamp = DateFormatter()
-            stamp.timeZone = favorite.clubTimeZone ?? .current
-            stamp.dateStyle = .medium
-            lines.append(stamp.string(from: day.start) + " · Time TBD")
+        if let time = game.displayTime(in: favorite.clubTimeZone ?? .current) {
+            lines.append((game.status == .live ? "Live · " : "Scheduled · ") + time)
         }
         if !game.location.isEmpty { lines.append(game.location) }
         let match: RinkChooser.TeamContext.Match
@@ -81,6 +67,17 @@ final class WatchScheduleLookup {
 }
 
 enum WatchSchedules {
+    enum Featured { case game(ScheduledTeamGame), conflicting, empty }
+
+    static func featured(in games: [ScheduledTeamGame], now: Date) -> Featured {
+        guard let game = GameSheetTeamSchedule.next(in: games, now: now) else { return .empty }
+        let conflict = games.contains {
+            $0.id != game.id && game.startsAt != nil && $0.startsAt == game.startsAt &&
+                GameSheetTeamSchedule.next(in: [$0], now: now) != nil
+        }
+        return conflict ? .conflicting : .game(game)
+    }
+
     typealias Fetch = (ScoreFavorite, Date) async throws -> [ScheduledTeamGame]
 
     static func games(_ favorite: ScoreFavorite, _ now: Date) async throws -> [ScheduledTeamGame] {
@@ -142,7 +139,8 @@ enum WatchSchedules {
             games.append(ScheduledTeamGame(id: game.id, opponent: game.opponent, startsAt: time,
                                             location: game.location.isEmpty ? club.location : game.location,
                                             address: game.address ?? club.address,
-                                            status: finished && game.status != .live ? club.status : game.status))
+                                            status: finished && game.status != .live ? club.status : game.status,
+                                            sourceURL: game.sourceURL ?? club.sourceURL))
         }
         return games + remaining
     }

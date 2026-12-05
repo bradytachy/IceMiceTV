@@ -22,6 +22,7 @@ import Foundation
             row("Jan", 2, "Other team", time: "12:00 PM", label: "Canceled") +
             row("Mar", 14, "Changed", time: "TBD", venue: "Wilson Rink", address: "Wilson+Ice+Park+42+Center+Road+WI"))
         let games = try CrossbarSchedule.read(html, page: url, timeZone: zone)
+        precondition(games.allSatisfy { $0.sourceURL == url })
         precondition(games.count == 5 && games.first?.address == "25 Main St Madison WI")
         precondition(games[0].startsAt == ISO8601DateFormatter().date(from: "2026-12-06T02:45:00Z"))
         precondition(games[1].startsAt == nil && games[1].scheduledDay?.start == ISO8601DateFormatter().date(from: "2026-12-06T06:00:00Z"))
