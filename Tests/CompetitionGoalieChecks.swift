@@ -19,6 +19,10 @@ import WebKit
         favorites.save(peewee)
         precondition(favorites.all == [peewee, squirt] && peewee.sources.count == 2)
         precondition(peewee.sourceIDs.isDisjoint(with: squirt.sourceIDs))
+        var duplicate = squirt
+        duplicate.additional = [entry]
+        favorites.save(duplicate)
+        precondition(favorites.all == [peewee, squirt])
         precondition(CatalogMatch.divisionConflicts(favorite: peewee.name, candidate: "SHAW", division: "Squirt B"))
         precondition(CatalogMatch.divisionConflicts(favorite: peewee.name, candidate: "SHAW", division: "12U B"))
         precondition(!CatalogMatch.divisionConflicts(favorite: peewee.name, candidate: "SHAW", division: "Pee Wee"))

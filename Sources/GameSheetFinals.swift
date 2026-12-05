@@ -8,6 +8,7 @@ enum GameSheetFinals {
         var playedAt: Date? = nil
         var favoriteHome: Bool? = nil
         var isShootout = false
+        var partialHistory = false
         var awayID: Int? = nil, homeID: Int? = nil
     }
 

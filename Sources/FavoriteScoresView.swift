@@ -598,6 +598,9 @@ final class FavoriteScoresView: NSView {
     }
 
     private func display(_ games: [GameSheetFinals.Row], in rows: NSStackView) {
+        if games.contains(where: { $0.partialHistory }) {
+            Self.status("One or more linked competitions could not be loaded.", in: rows)
+        }
         var detailsToLoad: [(GameSheetFinals.Row, NSTextField)] = []
         for game in games {
             let sameDivision = game.awayDivision == game.homeDivision

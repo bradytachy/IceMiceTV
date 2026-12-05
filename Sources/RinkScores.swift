@@ -134,6 +134,8 @@ final class RinkScoresView: NSView, WKNavigationDelegate {
     var currentPage: (() -> URL?)?
     typealias LoadFinals = @MainActor (RinkTeam) async throws -> [GameSheetFinals.Row]
     private let openGames: (URL) -> Void
+    private let goalieLines: (@MainActor (GameSheetFinals.Row) async throws -> [String])?
+    private var goalieTasks: [Task<Void, Never>] = []
     private let loadFinals: LoadFinals
     private var fetch: Task<Void, Never>?
     private let links: RinkTeamLinks
@@ -156,7 +158,9 @@ final class RinkScoresView: NSView, WKNavigationDelegate {
          loadFinals: @escaping LoadFinals = { team in
             try await GameSheetFinals.recent(season: team.season, name: team.name, division: team.division, teamID: team.teamID)
          },
+         goalieLines: (@MainActor (GameSheetFinals.Row) async throws -> [String])? = nil,
          openGames: @escaping (URL) -> Void) {
+        self.goalieLines = goalieLines
         self.links = links
         self.loadFinals = loadFinals
         self.openGames = openGames
@@ -213,6 +217,8 @@ final class RinkScoresView: NSView, WKNavigationDelegate {
     }
 
     private func clearRows() {
+        goalieTasks.forEach { $0.cancel() }
+        goalieTasks.removeAll()
         rows.arrangedSubviews.forEach { rows.removeArrangedSubview($0); $0.removeFromSuperview() }
         details.removeAll()
     }
@@ -360,6 +366,20 @@ final class RinkScoresView: NSView, WKNavigationDelegate {
                 button.tag = details.count
                 details.append(link)
                 addRow(button, title: title + " · Open game details on GameSheet")
+                if let goalieLines {
+                    let stats = NSTextField(labelWithString: "Loading shot and goalie stats…")
+                    stats.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+                    stats.textColor = .secondaryLabelColor
+                    addRow(stats, title: "")
+                    goalieTasks.append(Task {
+                        let lines = try? await goalieLines(game)
+                        guard !Task.isCancelled else { return }
+                        let text = lines.map { $0.isEmpty ? "Shot and goalie stats were not published." : $0.joined(separator: " · ") } ??
+                            "Goalie stats unavailable · Open box score or reload."
+                        stats.stringValue = text
+                        stats.toolTip = lines?.joined(separator: "\n") ?? text
+                    })
+                }
             } else {
                 addRow(NSTextField(labelWithString: title), title: title)
             }

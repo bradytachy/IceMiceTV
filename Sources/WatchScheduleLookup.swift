@@ -113,7 +113,7 @@ enum WatchSchedules {
 
     static func games(_ favorite: ScoreFavorite, _ now: Date, gameSheet: @escaping Fetch,
                       club: @escaping Fetch) async throws -> [ScheduledTeamGame] {
-        func registeredGames() async throws -> [ScheduledTeamGame] {
+        @Sendable func registeredGames() async throws -> [ScheduledTeamGame] {
             var games: [ScheduledTeamGame] = [], lastError: Error?
             for source in favorite.sources {
                 try Task.checkCancellation()
@@ -121,7 +121,7 @@ enum WatchSchedules {
                 catch { lastError = error }
             }
             try Task.checkCancellation()
-            if games.isEmpty, let lastError { throw lastError }
+            if GameSheetTeamSchedule.next(in: games, now: now) == nil, let lastError { throw lastError }
             return games
         }
         guard favorite.clubScheduleURL != nil else { return try await registeredGames() }

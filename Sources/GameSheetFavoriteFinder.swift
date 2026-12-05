@@ -369,7 +369,7 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
         let row = results.selectedRow
         let item = matches.indices.contains(row) ? matches[row] : nil
         choice = item?.team
-        choice?.competitionName = item?.competition ?? ""
+        if acceptsDivision != nil { choice?.competitionName = item?.competition ?? "" }
         use.isEnabled = choice != nil
     }
 

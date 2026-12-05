@@ -132,6 +132,7 @@ struct ScoreFavorite: Equatable, Identifiable {
             }
             try Task.checkCancellation()
             if rows.isEmpty, let lastError { throw lastError }
+            if lastError != nil { for i in rows.indices { rows[i].partialHistory = true } }
             var urls = Set<String>(), fixtures = Set<FinalIdentity>()
             return Array(rows.sorted {
                 if $0.playedAt == $1.playedAt { return $0.url < $1.url }
@@ -232,6 +233,7 @@ struct ScoreFavorites {
 
     func save(_ favorite: ScoreFavorite, replacing oldID: String? = nil) {
         var items = all
+        guard !items.contains(where: { $0.id != oldID && $0.id != favorite.id && !$0.sourceIDs.isDisjoint(with: favorite.sourceIDs) }) else { return }
         let index = items.prefix { $0.id != (oldID ?? favorite.id) }.filter { $0.id != favorite.id }.count
         items.removeAll { $0.id == oldID || $0.id == favorite.id }
         items.insert(favorite, at: min(index, items.count))
