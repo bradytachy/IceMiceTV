@@ -19,21 +19,13 @@ import WebKit
             if shape["final"] as? Bool == true { break }
         }
         print("Public box score structure:", shape)
-        let context = try await page.callAsyncJavaScript("""
-            const clean = v=>(v||'').replace(/\\s+/g,' ').trim();
-            const safe = v=>clean(v).replace(/\\b[A-Z][a-z]+\\s+[A-Z][a-z]+\\b/g,'[label]').slice(0,90);
-            return Array.from(document.querySelectorAll('table')).filter(t=>t.getBoundingClientRect().width).map(t=>{
-                let el=t; const ctx=[];
-                for(let n=0; el && n<6;n++,el=el.parentElement){
-                    ctx.push([el.tagName,el.className, Array.from(el.children).slice(0,6).map(x=>[x.tagName,x.className,(x.matches('h1,h2,h3,h4,h5,caption')?clean(x.innerText):x.childElementCount<2?safe(x.innerText):'')]),
-                        el.previousElementSibling?.tagName, safe(el.previousElementSibling?.innerText)]);
-                }
-                return {ctx, heads:Array.from(t.querySelectorAll('th'),x=>clean(x.textContent)).slice(0,20),
-                  row:Array.from(t.tBodies[0]?.rows[0]?.cells||[], c=>({number:/^[\\d:#. -]+$/.test(clean(c.textContent))?clean(c.textContent):'text',title:c.getAttribute('title'),cls:c.className, imgs:Array.from(c.querySelectorAll('img'),i=>i.alt)}))};
-            });
+        let v = try await page.callAsyncJavaScript("""
+            return {labels:[...document.querySelectorAll('[role=tab],button,a')].map(e=>({label:e.innerText.trim(), path:e.pathname||''})).filter(e=>e.label.length<50 && /summary|roster|goalie|player stats|box score|statistics|scoring|game stats/i.test(e.label)).slice(0,30),
+              images:[...document.querySelectorAll('table')].filter(t=>t.getBoundingClientRect().width).map(t=>[...t.tBodies[0].rows[0].querySelectorAll('img')].map(i=>i.getAttribute('src')?.split('?')[0])),
+              headings:[...document.querySelectorAll('h1,h2,h3,h4')].map(e=>e.textContent.trim()).filter(t=>/scor|team|goalie|player|shot/i.test(t)).slice(0,40)};
             """, arguments: [:], in:nil, contentWorld:.defaultClient)
-        let bytes = try JSONSerialization.data(withJSONObject: context)
-        print("Public table markup:", String(decoding:bytes,as:UTF8.self))
+        let bytes = try JSONSerialization.data(withJSONObject: v)
+        print("Public goalie sections:", String(decoding:bytes,as:UTF8.self))
         guard shape["final"] as? Bool == true else { exit(1) }
     }
 }
