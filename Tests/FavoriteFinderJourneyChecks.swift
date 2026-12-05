@@ -105,6 +105,41 @@ private extension NSWindow {
         precondition(views(NSTextField.self, in: scores).contains { $0.stringValue == team.query })
     }
 
+    static func linkTournament(store: ScoreFavorites, scores: ScoresView) {
+        let source = registrations[0]
+        func openManager() {
+            guard let card = views(NSBox.self, in: scores).first(where: { $0.accessibilityLabel() == source.query }) else {
+                fatalError("Missing team card")
+            }
+            click("Competitions…", in: card)
+        }
+        let choice = Registration(query: "Harbor", name: "Harbor", division: "Pee Wee", competition: "Spring Cup",
+                                  id: "seasons/91003/teams/104")
+        for accepted in [false, true] {
+            openManager()
+            respondToAlert?(.alertFirstButtonReturn)
+            guard let finder = presentedPicker?.contentView, let table = views(NSTableView.self, in: finder).first else {
+                fatalError("Registration finder did not open")
+            }
+            until("Missing spring registration") { match(choice, in: table) != nil }
+            precondition(match(registrations[1], in: table) == nil)
+            table.selectRowIndexes(IndexSet(integer: match(choice, in: table)!), byExtendingSelection: false)
+            click("Use This Team", in: finder)
+            precondition(presentedAlert?.messageText.contains(source.query) == true && presentedAlert?.buttons.first?.title == "Link registration")
+            precondition(store.all.first { $0.id == source.id }?.additional.isEmpty == true)
+            respondToAlert?(accepted ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+            precondition(store.all.first { $0.id == source.id }?.additional.count == (accepted ? 1 : 0))
+        }
+        precondition(store.all.first { $0.id == registrations[1].id }?.additional.isEmpty == true)
+        scores.openFavorite(store.all.first { $0.id == source.id }!)
+        precondition(views(NSTextField.self, in: scores).contains { $0.stringValue == source.query })
+        openManager()
+        let picker = presentedAlert?.accessoryView as! NSPopUpButton
+        picker.selectItem(at: 1)
+        respondToAlert?(.alertThirdButtonReturn)
+        precondition(store.all.first { $0.id == source.id }?.additional.isEmpty == true)
+    }
+
     static func openFromGuide(store: ScoreFavorites, scores: ScoresView) throws {
         // In-process WebKit renders the bundled Guide JS in CI without an external WebContent service.
         let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/web")
@@ -169,6 +204,7 @@ private extension NSWindow {
         for (index, registration) in registrations.enumerated() {
             add(registration, in: scores, searchFromEditor: index == 0)
         }
+        linkTournament(store: store, scores: scores)
         scores.deactivate()
         let restored = ScoreFavorites(defaults: UserDefaults(suiteName: suite)!)
         precondition(restored.all.count == 4 && restored.all.contains(old))

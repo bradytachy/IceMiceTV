@@ -193,6 +193,7 @@ private final class FavoriteScoreCard: NSBox {
         cornerRadius = 10
         contentViewMargins = .zero
         setAccessibilityRole(.group)
+        identifier = NSUserInterfaceItemIdentifier(favorite.id)
         setAccessibilityLabel(favorite.name)
 
         let name = NSTextField(labelWithString: favorite.name)
@@ -346,6 +347,12 @@ final class FavoriteScoresView: NSView {
 
     func activate() { active = true; reload() }
 
+    func reveal(_ favorite: ScoreFavorite) {
+        guard let card = list.arrangedSubviews.first(where: { $0.identifier?.rawValue == favorite.id }) else { return }
+        layoutSubtreeIfNeeded()
+        card.scrollToVisible(card.bounds)
+    }
+
     func deactivate() {
         active = false
         registrationCheck?.cancel()
@@ -432,7 +439,11 @@ final class FavoriteScoresView: NSView {
             if let choice { self?.review(choice, for: favorite) }
         }
         let profile = favorite.name + " " + favorite.division
-        finder.acceptsDivision = { !CatalogMatch.divisionConflicts(favorite: profile, candidate: $0.name, division: $0.division) }
+        let existing = Set(store.all.flatMap { $0.sourceIDs })
+        finder.acceptsDivision = { choice in
+            guard let entry = ScoreFavorite.Registration(url: choice.url, title: choice.name) else { return false }
+            return !existing.contains(entry.id) && !CatalogMatch.divisionConflicts(favorite: profile, candidate: choice.name, division: choice.division)
+        }
         registrationFinder = finder
         finder.present(from: window, startingAt: nil, query: CatalogMatch.clubQuery(favorite.name))
     }

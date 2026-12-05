@@ -114,6 +114,11 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     }
 
     func openFavorite(_ favorite: ScoreFavorite) {
+        if !favorite.additional.isEmpty {
+            openHome()
+            favorites.reveal(favorite)
+            return
+        }
         deactivate()
         landing = .favorites
         load(favorite.gamesURL)

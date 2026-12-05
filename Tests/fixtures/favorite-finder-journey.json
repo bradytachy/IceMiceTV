@@ -16,6 +16,11 @@
         {"id": 102, "name": "Harbor", "division": "Squirt B-WI, B2-MN"},
         {"id": 103, "name": "North Shore Black", "division": "Squirt B-WI, B2-MN"}
       ]
+    },
+    {
+      "id": 91003,
+      "title": "Spring Cup",
+      "teams": [{"id": 104, "name": "Harbor", "division": "Pee Wee"}]
     }
   ]
 }
