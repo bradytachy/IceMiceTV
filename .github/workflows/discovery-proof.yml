@@ -1,0 +1,18 @@
+name: GameSheet team discovery experiment
+on:
+  push:
+    branches: [test/team-name-discovery]
+permissions:
+  contents: read
+jobs:
+  public-directory:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check the public competition directory with real team names
+        run: |
+          swiftc -parse-as-library Tests/DiscoveryProof/DirectoryCheck.swift -o "$RUNNER_TEMP/directory"
+          "$RUNNER_TEMP/directory"
