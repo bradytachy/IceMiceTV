@@ -37,6 +37,21 @@ struct ScoreFavoritesChecks {
         let favorites = ScoreFavorites(defaults: defaults)
         defaults.set(["unrelated rink"], forKey: "favorites")
         precondition(favorites.all.isEmpty)
+        let clubLink = "https://club.example.com/team/45"
+        let zone = TimeZone(identifier: "America/Chicago")!
+        let fullSeason = ScoreFavorite(kind: .team, name: byID.name, link: teamURL, clubScheduleLink: clubLink, clubTimeZone: zone)!
+        precondition(fullSeason.id == byID.id && fullSeason.clubScheduleURL?.absoluteString == clubLink + "/games")
+        for bad in ["http://club.example.com/team/45", "https://user@club.example.com/team/45",
+                    "https://127.0.0.1/team/45", "https://localhost/team/45", "https://club.example.com/team/45?token=private",
+                    "https://club.example.com/team/45/roster", "https://club.example.com/team//45", "https://club.example.com/team/%35"] {
+            precondition(ScoreFavorite.clubURL(bad) == nil)
+        }
+        favorites.save(fullSeason)
+        precondition(ScoreFavorites(defaults: defaults).all == [fullSeason] && favorites.all.first?.clubTimeZone == zone)
+        favorites.save(byID)
+        precondition(favorites.all.first?.clubScheduleURL == nil)
+        favorites.remove(byID.id)
+        precondition(ScoreFavorite(kind: .league, name: "League", link: seasonURL, clubScheduleLink: clubLink) == nil)
         [league, team, byID, squirt, same].forEach { favorites.save($0) }
         let reopened = ScoreFavorites(defaults: UserDefaults(suiteName: suite)!)
         precondition(reopened.all == [league, same, byID, squirt])

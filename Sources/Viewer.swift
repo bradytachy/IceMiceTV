@@ -14,6 +14,9 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private var headerHeight: NSLayoutConstraint!
     private var navigation: NSSegmentedControl!
     private let board = WatchBoard()
+    private let watchShortcuts = WatchTeamShortcuts(frame: .zero)
+    private var shortcutsHeight: NSLayoutConstraint!
+    private var scheduleLookup: WatchScheduleLookup?
     private let layoutPicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let layoutControls = NSStackView()
     private var layoutItems: [NSMenuItem] = []
@@ -224,7 +227,24 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         }
         let tab = NSTabViewItem(identifier: "watch")
         tab.label = "Two-rink viewer"
-        tab.view = board
+        let watch = NSView()
+        for child in [watchShortcuts, board] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            watch.addSubview(child)
+        }
+        shortcutsHeight = watchShortcuts.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            watchShortcuts.topAnchor.constraint(equalTo: watch.topAnchor),
+            watchShortcuts.leadingAnchor.constraint(equalTo: watch.leadingAnchor),
+            watchShortcuts.trailingAnchor.constraint(equalTo: watch.trailingAnchor), shortcutsHeight,
+            board.topAnchor.constraint(equalTo: watchShortcuts.bottomAnchor),
+            board.leadingAnchor.constraint(equalTo: watch.leadingAnchor),
+            board.trailingAnchor.constraint(equalTo: watch.trailingAnchor),
+            board.bottomAnchor.constraint(equalTo: watch.bottomAnchor)
+        ])
+        watchShortcuts.onPick = { [weak self] favorite, pane in self?.chooseFavorite(favorite, pane: pane) }
+        watchShortcuts.onPaneChange = { [weak self] _ in self?.closeRinkChooser() }
+        tab.view = watch
         tabs.addTabViewItem(tab)
     }
 
@@ -280,6 +300,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     private func selectTab(_ index: Int, scoresRink: Int? = nil, favorite: ScoreFavorite? = nil) {
+        if index != 1 && rinkPopover.isShown { closeRinkChooser() }
         if index == 2 {
             let scores = scoresTab.view as? ScoresView ?? ScoresView(store: scoreFavorites)
             if scoresTab.view !== scores { scoresTab.view = scores }
@@ -295,6 +316,10 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         }
         tabs.selectTabViewItem(at: index)
         if index == 0 { refreshGuideTeams() }
+        if index == 1 {
+            watchShortcuts.update(scoreFavorites.all)
+            updateShortcutVisibility()
+        }
         navigation?.selectedSegment = index
         layoutControls.isHidden = index != 1
     }
@@ -327,12 +352,20 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private func updateBoardLayout() {
         let selected = flow.targets.compactMap { $0 }.count
         let hideControls = immersive && selected > 0
+        updateShortcutVisibility()
         header.isHidden = hideControls
         if !hideControls { brand.style = .header }
         headerHeight.constant = hideControls ? 0 : 52
         let solo = hideControls && selected == 1 ? flow.targets.firstIndex(where: { $0 != nil }) : nil
         board.showPlayers(immersive: hideControls, soloPane: solo)
         updateBrandSize()
+    }
+
+    private func updateShortcutVisibility() {
+        let hidden = (immersive && flow.targets.contains(where: { $0 != nil }))
+            || !scoreFavorites.all.contains(where: { $0.kind == .team })
+        watchShortcuts.isHidden = hidden
+        shortcutsHeight.constant = hidden ? 0 : watchShortcuts.intrinsicContentSize.height
     }
 
     private func updateBrandSize() {
@@ -417,16 +450,48 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     @objc private func localDashboard(_ sender: Any?) { dashboard.start(lan: false) }
     @objc private func lanDashboard(_ sender: Any?) { dashboard.start(lan: true) }
     @objc private func stopDashboard(_ sender: Any?) { dashboard.stop() }
-    @objc private func choose(_ sender: NSButton) {
+    private func closeRinkChooser() {
+        scheduleLookup?.cancel()
+        rinkChooser.cancel()
         rinkPopover.close()
-        let pane = sender.tag
-        rinkChooser.prepare(pane: pane, selected: flow.targets[pane]) { [weak self] id in
-            self?.rinkPopover.close()
-            self?.tune(pane, id)
+    }
+
+    private func prepareRinkChooser(pane: Int, team: RinkChooser.TeamContext? = nil) {
+        rinkChooser.prepare(pane: pane, selected: flow.targets[pane], team: team) { [weak self] id in
+            guard let self else { return }
+            self.closeRinkChooser()
+            if team != nil && self.flow.targets[pane] == id { return }
+            self.tune(pane, id)
         }
+    }
+
+    private func showRinkChooser(at sender: NSButton) {
         rinkPopover.behavior = .transient
         rinkPopover.contentViewController = rinkChooser
         rinkPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    }
+
+    @objc private func choose(_ sender: NSButton) {
+        closeRinkChooser()
+        prepareRinkChooser(pane: sender.tag)
+        showRinkChooser(at: sender)
+    }
+
+    private func chooseFavorite(_ favorite: ScoreFavorite, pane: Int) {
+        guard selectors.indices.contains(pane) else { return }
+        closeRinkChooser()
+        if scheduleLookup == nil {
+            scheduleLookup = WatchScheduleLookup(resolver: ScheduledRinkResolver(surfaces: surfaces))
+        }
+        scheduleLookup?.start(favorite) { [weak self] context in
+            guard let self else { return }
+            if case .loading = context.match {
+                self.prepareRinkChooser(pane: pane, team: context)
+                self.showRinkChooser(at: self.selectors[pane])
+            } else if self.rinkPopover.isShown && self.navigation.selectedSegment == 1 {
+                self.prepareRinkChooser(pane: pane, team: context)
+            }
+        }
     }
 
     @objc private func retry(_ sender: NSButton) { if let id = flow.targets[sender.tag] { tune(sender.tag, id) } }
@@ -454,6 +519,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
 
     private func tune(_ pane: Int, _ id: Int?) {
         guard players.indices.contains(pane), id == nil || byID[id!] != nil else { return }
+        if rinkPopover.isShown { closeRinkChooser() }
         finishSignIn(pane)
         epochs[pane] += 1
         board.setAspectRatio(nil, for: pane)
@@ -723,6 +789,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        if rinkPopover.isShown { closeRinkChooser() }
         checkTimer?.invalidate()
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         dashboard?.stop()

@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.3.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.3.0/IceMiceTV-1.3.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.3.0-macOS.zip.sha256) · [Source code for 1.3.0](https://github.com/bradytachy/IceMiceTV/tree/v1.3.0)
+**[Download IceMiceTV 1.4.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.0/IceMiceTV-1.4.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.0-macOS.zip.sha256) · [Source code for 1.4.0](https://github.com/bradytachy/IceMiceTV/tree/v1.4.0)
 
 ## Fullscreen layouts
 
@@ -45,6 +45,14 @@ This community build is ad hoc signed and has no Apple notarization. If macOS bl
 | Put both games on a TV | Connect the Mac to the TV with HDMI, move the window onto that display, and enter fullscreen. |
 | Get back to a venue | Click **☆ Save** in Guide, then use the **Favorite venues** filter. |
 
+## Find the rink for a favorite team
+
+1. In **Scores**, add a **Team** favorite or edit one you already follow. Its GameSheet team link covers that registration. To follow games at other tournaments too, paste the team's public **Crossbar** club schedule and select the club's time zone. On a Crossbar club site, open the team and copy the address of its **Games** page (typically `/team/123/games`).
+2. In **Watch**, select **Rink A** or **Rink B**, then click the team's button. The picker shows the opponent, published game time and venue for a live game or the next scheduled game within four weeks. A game with a scheduled start may stay in the picker during its first 90 minutes. The **Live** label requires a published live status.
+3. If the schedule identifies a single live sheet, it is selected for you. Click **Play on A** or **Play on B** to tune that pane. If the schedule lists only a building or the game time is TBD, choose the sheet yourself. **Search all rinks** opens the full catalog. The other pane can keep playing while you look.
+
+Any team favorite can use this workflow. Club schedule links are optional and saved on your Mac. Automatic full-season lookup supports public Crossbar team games pages. Coverage at each venue depends on its published schedule and LiveBarn feeds.
+
 ## Find a final score
 
 Open **Scores** to see recent completed games for your favorite teams and leagues. On first use, you’ll see a blank league and tournament search. Search for a league or tournament to browse its results, or use **Open Link…** with a public GameSheet link.
@@ -81,6 +89,8 @@ On an Apple Silicon Mac, install Apple’s Command Line Tools with `xcode-select
 A normal build uses the included catalog. To refresh the snapshot from LiveBarn, run `python3 catalog.py` and rebuild. Updates use the venue directory and do not require a subscriber login.
 
 Run `./Tests/run-favorites-checks.sh` from a Mac checkout to check the team finder, Guide shortcuts and Scores layout. Add `--live` to verify team links and recent finals against public GameSheet data.
+
+Run `./Tests/run-watch-checks.sh` to test team schedule selection and rink matching. Add `--live` to check the public schedule sources.
 
 To check the rink scores feature, run `./Tests/run-score-smoke.sh --fixture` for the four sample tournament results, then `./Tests/run-score-smoke.sh` to check the public GameSheet service from your Mac.
 

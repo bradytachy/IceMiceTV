@@ -1,15 +1,15 @@
-name: Publish IceMiceTV 1.3.0
+name: Publish IceMiceTV 1.4.0
 on:
   push:
     branches: [main, release-candidate]
     paths:
       - '.github/workflows/release.yml'
       - 'Tools/RefreshGameSheetCatalog.swift'
-      - 'downloads/IceMiceTV-1.3.0-macOS.zip'
-      - 'downloads/IceMiceTV-1.3.0-macOS.zip.sha256'
+      - 'downloads/IceMiceTV-1.4.0-macOS.zip'
+      - 'downloads/IceMiceTV-1.4.0-macOS.zip.sha256'
   workflow_dispatch:
 
-concurrency: publish-icemicetv-1.3.0-${{ github.ref }}
+concurrency: publish-icemicetv-1.4.0-${{ github.ref }}
 permissions:
   contents: write
 
@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Check team discovery, favorites on both tabs, and live GameSheet results
         run: ./Tests/run-favorites-checks.sh --live
+      - name: Check Watch favorite team shortcuts and public team schedules
+        run: ./Tests/run-watch-checks.sh --live
       - name: Test refreshing the release catalog from the public directory
         if: github.ref == 'refs/heads/release-candidate'
         shell: bash
@@ -54,10 +56,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v1.3.0
-          zip=IceMiceTV-1.3.0-macOS.zip
+          tag=v1.4.0
+          zip=IceMiceTV-1.4.0-macOS.zip
           sum="$zip.sha256"
-          sha=8cf82a735978b04b86ed2802472ae652de3cdd438aae8ee5349f524428a45f30
+          sha=e51a1174e9362ba2076190746362b078397ef6a0931b70913a2a35a110f62e48
           printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
           sha256sum --check "$sum"
           if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
@@ -67,8 +69,8 @@ jobs:
             done
           fi
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.3.0" \
-              --notes "In Add Favorite, search by team name and division to find a published GameSheet link. For other seasons, browse by league or tournament. Favorite teams are visible in Guide and Scores, and recent finals use the full window width. Download the ZIP for an Apple Silicon Mac running macOS 12 or later. See the README for installation and setup."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.4.0" \
+              --notes "Pick a favorite team on Watch to find its scheduled rink and preselect a live feed for Rink A or B. Add an optional public Crossbar club schedule for full-season coverage. The picker asks you to choose a sheet when the schedule is ambiguous. Download the ZIP for an Apple Silicon Mac running macOS 12 or later."
           fi
           check="$(mktemp -d)"
           gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"

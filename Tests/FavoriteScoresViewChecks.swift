@@ -12,7 +12,7 @@ import AppKit
         var searched = false
         let view = FavoriteScoresView(store: store, loadFinals: { favorite in
             try await withCheckedThrowingContinuation { pending[favorite.name] = $0 }
-        }, openURL: { opened.append($0) }, searchDirectory: { _ in searched = true })
+        }, openClub: { opened.append($0) }, openURL: { opened.append($0) }, searchDirectory: { _ in searched = true })
         func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
         func button(_ title: String) -> NSButton? {
             descendants(view).compactMap { $0 as? NSButton }.first { $0.title == title }
@@ -32,7 +32,7 @@ import AppKit
         let shared = URL(string: "https://www.gamesheetinc.com/stats?seasonId=12345-spring-cup&title=Spring%20Cup")!
         let cup = ScoreFavoriteEditor(favorite: nil, page: shared)
         precondition(cup.kind.selectedSegment == 1 && cup.name.stringValue == "Spring Cup")
-        precondition(cup.alert.buttons[0].isEnabled && cup.division.isHidden)
+        precondition(cup.alert.buttons[0].isEnabled && cup.division.isHidden && cup.clubLink.isHidden && cup.clubZone.isHidden)
         view.deactivate()
         var changes = 0
         view.didChangeFavorites = { changes += 1 }
@@ -57,11 +57,24 @@ import AppKit
         teamEditor.division.stringValue = "Pee Wee"
         teamEditor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
         precondition(teamEditor.alert.buttons[0].isEnabled && !teamEditor.division.isHidden)
+        precondition(!teamEditor.clubLink.isHidden && teamEditor.clubZone.isHidden)
+        teamEditor.clubLink.stringValue = "https://club.example.org/account"
+        teamEditor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        precondition(!teamEditor.alert.buttons[0].isEnabled)
+        teamEditor.clubLink.stringValue = "https://club.example.org/team/12"
+        teamEditor.clubZone.selectItem(withTitle: "America/Chicago")
+        teamEditor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        precondition(!teamEditor.clubZone.isHidden && teamEditor.alert.buttons[0].isEnabled)
         view.finishEditing(teamEditor, original: nil, response: .alertFirstButtonReturn)
         let team = store.all[1]
         precondition(team.kind == .team && team.gamesURL.absoluteString.contains("team%5D=7") && changes == 2)
         view.activate()
         until { pending.count == 2 }
+        let savedEditor = ScoreFavoriteEditor(favorite: team, page: nil)
+        precondition(savedEditor.clubLink.stringValue == team.clubScheduleURL!.absoluteString)
+        precondition(savedEditor.clubZone.titleOfSelectedItem == "America/Chicago")
+        button("Club schedule ↗")!.performClick(nil)
+        precondition(opened.last == team.clubScheduleURL)
         let url = "https://gamesheetstats.com/seasons/12345/games/123"
         let game = GameSheetFinals.Row(away: "SHAW", home: "Sun Prairie", awayScore: 0, homeScore: 7,
                                        date: "Dec 5, 2026", url: url, awayDivision: "Pee Wee", homeDivision: "Pee Wee")

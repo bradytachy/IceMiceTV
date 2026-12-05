@@ -7,8 +7,12 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
     let name = NSTextField()
     let link = NSTextField()
     let division = NSTextField()
+    let clubLink = NSTextField()
+    let clubZone = NSPopUpButton()
     private let nameLabel = NSTextField(labelWithString: "")
     private let divisionLabel = NSTextField(labelWithString: "Division (optional)")
+    private let clubLabel = NSTextField(labelWithString: "Crossbar team schedule (optional)")
+    private let zoneLabel = NSTextField(labelWithString: "Club schedule time zone")
     private let fields = NSStackView()
     private let find = NSButton()
     private var finder: GameSheetFavoriteFinder?
@@ -36,6 +40,14 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
         kind.action = #selector(changeKind)
         name.stringValue = favorite?.name ?? proposedNames[previousKind]
         division.stringValue = favorite?.division ?? ""
+        clubLink.stringValue = favorite?.clubScheduleURL?.absoluteString ?? ""
+        clubLink.placeholderString = "Paste the club’s public team or games page"
+        clubLink.setAccessibilityLabel("Crossbar team schedule link")
+        let zone = favorite?.clubTimeZone ?? TimeZone.current
+        clubZone.addItems(withTitles: Set(TimeZone.knownTimeZoneIdentifiers + [zone.identifier]).sorted())
+        clubZone.selectItem(withTitle: zone.identifier)
+        clubZone.setAccessibilityLabel("Club schedule time zone")
+        clubZone.toolTip = "Use the time zone shown by the club for its game times."
         let usablePage = parts.count >= 3 ? publicPage : nil
         link.stringValue = favorite?.gamesURL.absoluteString ?? usablePage?.absoluteString ?? ""
         link.placeholderString = "Paste a public GameSheet link"
@@ -52,15 +64,16 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
         fields.spacing = 5
         let nameRow = NSStackView(views: [name, find])
         nameRow.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        for view in [kind, nameLabel, nameRow, NSTextField(labelWithString: "GameSheet link"), link, divisionLabel, division] as [NSView] {
+        for view in [kind, nameLabel, nameRow, NSTextField(labelWithString: "GameSheet link"), link,
+                     divisionLabel, division, clubLabel, clubLink, zoneLabel, clubZone] as [NSView] {
             fields.addArrangedSubview(view)
         }
-        for field in [name, link, division] {
+        for field in [name, link, division, clubLink] {
             field.delegate = self
             if field !== name { field.widthAnchor.constraint(equalToConstant: 360).isActive = true }
         }
-        // Reserve both team fields when sizing the sheet so changing type cannot
-        // push the division outside the alert's accessory area.
+        // Reserve the full team form when sizing the sheet. Switching types or
+        // entering a schedule can reveal its fields while the sheet is open.
         fields.setFrameSize(fields.fittingSize)
         updateFields()
         alert.accessoryView = fields
@@ -68,8 +81,11 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
     }
 
     var selection: ScoreFavorite? {
-        ScoreFavorite(kind: kind.selectedSegment == 0 ? .team : .league, name: name.stringValue,
-                      link: link.stringValue, division: kind.selectedSegment == 0 ? division.stringValue : "")
+        let team = kind.selectedSegment == 0
+        return ScoreFavorite(kind: team ? .team : .league, name: name.stringValue,
+                             link: link.stringValue, division: team ? division.stringValue : "",
+                             clubScheduleLink: team ? clubLink.stringValue : "",
+                             clubTimeZone: clubZone.titleOfSelectedItem.flatMap(TimeZone.init(identifier:)) ?? .current)
     }
 
     private func updateFields() {
@@ -83,6 +99,13 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
                                 "Paste the GameSheet league, season or tournament link."
         division.isHidden = !isTeam
         divisionLabel.isHidden = !isTeam
+        clubLabel.isHidden = !isTeam
+        clubLink.isHidden = !isTeam
+        let hasClub = isTeam && !clubLink.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        clubZone.isHidden = !hasClub
+        zoneLabel.isHidden = !hasClub
+        clubLabel.stringValue = hasClub && ScoreFavorite.clubURL(clubLink.stringValue) == nil
+            ? "Use the public Crossbar /team/123/games link" : "Crossbar team schedule (optional)"
         alert.buttons[0].isEnabled = selection != nil
     }
 
@@ -150,7 +173,7 @@ private final class FavoriteList: NSStackView {
 private final class FavoriteScoreCard: NSBox {
     let rows = NSStackView()
 
-    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, edit: @escaping () -> Void) {
+    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void, edit: @escaping () -> Void) {
         super.init(frame: .zero)
         boxType = .custom
         titlePosition = .noTitle
@@ -182,7 +205,14 @@ private final class FavoriteScoreCard: NSBox {
         gamesButton.setAccessibilityLabel("All games for \(favorite.name)")
         let editButton = FavoriteScoreButton("Edit…", edit)
         editButton.setAccessibilityLabel("Edit favorite \(favorite.name)")
-        let header = NSStackView(views: [identity, NSView(), gamesButton, editButton])
+        let header = NSStackView(views: [identity, NSView()])
+        if let page = favorite.clubScheduleURL {
+            let club = FavoriteScoreButton("Club schedule ↗") { openClub(page) }
+            club.setAccessibilityLabel("Open the club schedule for \(favorite.name) in your browser")
+            header.addArrangedSubview(club)
+        }
+        header.addArrangedSubview(gamesButton)
+        header.addArrangedSubview(editButton)
         header.spacing = 10
         let divider = NSBox()
         divider.boxType = .separator
@@ -220,6 +250,7 @@ final class FavoriteScoresView: NSView {
     private let store: ScoreFavorites
     private let loadFinals: LoadFinals
     private let openURL: (URL) -> Void
+    private let openClub: (URL) -> Void
     private let list = FavoriteList()
     private let scroll = NSScrollView()
     private var pending: Task<Void, Never>?
@@ -227,10 +258,12 @@ final class FavoriteScoresView: NSView {
 
     init(store: ScoreFavorites = ScoreFavorites(defaults: UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!),
          loadFinals: @escaping LoadFinals = { try await $0.recent() },
+         openClub: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openURL: @escaping (URL) -> Void, searchDirectory: @escaping (String) -> Void) {
         self.store = store
         self.loadFinals = loadFinals
         self.openURL = openURL
+        self.openClub = openClub
         super.init(frame: .zero)
 
         let heading = NSTextField(labelWithString: "Recent finals")
@@ -316,6 +349,7 @@ final class FavoriteScoresView: NSView {
             list.addArrangedSubview(heading)
             for favorite in members {
                 let card = FavoriteScoreCard(favorite: favorite, allGames: { [weak self] in self?.openURL(favorite.gamesURL) },
+                                             openClub: openClub,
                                              edit: { [weak self] in self?.edit(favorite, link: nil) })
                 list.addArrangedSubview(card)
                 card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
