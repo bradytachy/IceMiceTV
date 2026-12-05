@@ -1,0 +1,16 @@
+name: GameSheet team discovery experiment
+on:
+  push:
+    branches: [test/team-name-discovery]
+permissions:
+  contents: read
+jobs:
+  public-directory:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify public full-season team game pages
+        run: python3 Tests/DiscoveryProof/CrossbarProbe.py --inspect
