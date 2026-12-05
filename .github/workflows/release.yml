@@ -4,6 +4,7 @@ on:
     branches: [main, release-candidate]
     paths:
       - '.github/workflows/release.yml'
+      - 'Tools/RefreshGameSheetCatalog.swift'
       - 'downloads/IceMiceTV-1.3.0-macOS.zip'
       - 'downloads/IceMiceTV-1.3.0-macOS.zip.sha256'
   workflow_dispatch:

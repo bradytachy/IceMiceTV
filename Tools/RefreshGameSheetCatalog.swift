@@ -174,14 +174,14 @@ private func weekendSearch(date: Date) -> [String] {
     let monday = calendar.date(byAdding: .day, value: -sinceMonday, to: day)!
     var terms: [String] = []
     let year = format("yyyy"), shortDay = format("d")
-    let spans = [(4,6), (5,6), (3,6), (4,5), (4,4), (5,5), (6,6)]
+    let spans = [(4,6), (5,6), (3,6), (4,5)]
     for (start, end) in spans {
         let first = calendar.date(byAdding: .day, value: start, to: monday)!
         let last = calendar.date(byAdding: .day, value: end, to: monday)!
         for pattern in ["MMM d", "MMMM d"] {
             let f = format(pattern)
             let crossesMonth = calendar.component(.month, from: first) != calendar.component(.month, from: last)
-            let rangeEnd = start == end ? "" : "-" + (crossesMonth ? f : shortDay).string(from: last)
+            let rangeEnd = "-" + (crossesMonth ? f : shortDay).string(from: last)
             let term = f.string(from: first) + rangeEnd + ", " + year.string(from: last)
             if !terms.contains(term) { terms.append(term) }
         }
@@ -262,7 +262,29 @@ private func fetchCompetitions(_ events: [Event]) async throws -> [Competition] 
 }
 
 private func titleKey(_ title: String) -> String {
-    title.lowercased().filter { $0.isLetter || $0.isNumber }
+    // Separate individual dates so "Jan 24" cannot match "Jan 2–4".
+    let parts = title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    return " " + parts.joined(separator: " ") + " "
+}
+
+private func discover(_ day: Date, search: (String) async throws -> [Event]) async throws -> [Event] {
+    let terms = weekendSearch(date: day)
+    let dates = terms.map(titleKey)
+    var events: [Int: Event] = [:]
+    var excluded: Set<Int> = []
+    for term in terms {
+        for event in try await search(term) {
+            let title = titleKey(event.title)
+            guard dates.contains(where: title.contains) else {
+                excluded.insert(event.id)
+                continue
+            }
+            events[event.id] = event
+        }
+        guard events.count <= 220 else { throw Failure("Weekend exceeds the 220-event refresh limit; no partial export.") }
+    }
+    print("Directory matched \(events.count) weekend events and excluded \(excluded.subtracting(events.keys).count) unrelated suggestions.")
+    return events.values.sorted { $0.id < $1.id }
 }
 
 private func checked(_ events: [Competition]) throws -> [Int: Competition] {
@@ -280,7 +302,7 @@ private func checked(_ events: [Competition]) throws -> [Int: Competition] {
 }
 
 // Each event in this catalog was discovered by a dated weekend in its title.
-// Match compacted dates to tolerate punctuation and spacing in published titles.
+// Match whole date ranges, allowing different punctuation and spacing in published titles.
 private func merged(previous: Catalog?, fresh: [Competition], day: Date) throws -> Catalog? {
     let stamp = format("yyyy-MM-dd")
     let today = stamp.string(from: day)
@@ -340,7 +362,7 @@ private func checks() async throws {
         competition(4, expiredWeek, [a]), competition(5, priorWeek, [a]), competition(6, day, [a])
     ])
     let updates = [competition(6, day, [b, renamed])]
-    guard thisWeek.contains("Jan 2-4, 2026"), thisWeek.contains("January 3, 2026"),
+    guard thisWeek.count == 8, thisWeek.contains("Jan 2-4, 2026"), thisWeek.contains("January 3-4, 2026"),
           weekendSearch(date: stamp.date(from:"2027-12-31")!).contains("Dec 31-Jan 2, 2028"),
           let merge = try merged(previous: old, fresh: updates, day: day),
           merge.events.map(\.id) == [5,6], merge.events.last?.teams.map(\.id) == [8,9],
@@ -350,6 +372,16 @@ private func checks() async throws {
           try merged(previous: nil, fresh: [competition(2, day, [a])], day: day)?.events.count == 1 else {
         throw Failure("Catalog initialization, retention, label correction, idempotence or empty-week checks failed.")
     }
+    let hits = try await discover(day) { _ in
+        [Event(id: 1, title: "Example Open · Jan. 2–4 , 2026"),
+         Event(id: 2, title: "Unrelated Open · Jan 24, 2026"),
+         Event(id: 3, title: "Upcoming Open · Jan 9–11, 2026")]
+    }
+    guard hits.map(\.id) == [1] else { throw Failure("A fuzzy suggestion slipped into weekend discovery or excluded a real event.") }
+    do {
+        _ = try await discover(day) { _ in throw Failure("Example directory failure") }
+        throw Failure("A failed directory request was silently accepted.")
+    } catch let error as Failure where error.errorDescription == "Example directory failure" { }
     do {
         _ = try merged(previous: old, fresh: [competition(6, day, [])], day: day)
         throw Failure("An empty replacement for a populated season was accepted.")
@@ -368,7 +400,7 @@ private func checks() async throws {
         _ = try await eventTeams(6, pageSize: 1) { _ in try page(0) }
         throw Failure("Repeated page accepted.")
     } catch let error as Failure where error.errorDescription == "missing or repeated game ID" { }
-    print("PASS · Date selection, complete pagination, partial-data rejection, initialization, retention, merge, empty week and no-change runs.")
+    print("PASS · Date selection, fuzzy suggestions, complete pagination, partial-data rejection, initialization, retention, merge, empty week and no-change runs.")
 }
 
 @main private enum RefreshGameSheetCatalog {
@@ -384,12 +416,8 @@ private func checks() async throws {
             ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url)) : nil
         let directory = Directory(size: CGSize(width: 960, height: 640))
         try await directory.load()
-        var events: [Int: Event] = [:]
-        for term in weekendSearch(date: day) {
-            for event in try await directory.search(term) { events[event.id] = event }
-            guard events.count <= 220 else { throw Failure("Weekend exceeds the 220-event refresh limit; no partial export.") }
-        }
-        let fresh = try await fetchCompetitions(events.values.sorted { $0.id < $1.id })
+        let events = try await discover(day, search: directory.search)
+        let fresh = try await fetchCompetitions(events)
         guard let catalog = try merged(previous: prior, fresh: fresh, day: day) else {
             print(events.isEmpty ? "No public events returned for this weekend. Kept the existing catalog." : "Catalog content is already current.")
             return
