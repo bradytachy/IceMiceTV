@@ -8,18 +8,36 @@ struct Surface: Decodable {
 
 /// A searchable virtualized list shared by both panes. Opening it never retunes a player.
 final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    struct TeamContext {
+        enum Match { case loading, exact(Int), candidates([Int]), manual }
+        let title: String
+        let detail: String
+        let match: Match
+    }
+
     private let surfaces: [Surface]
     private let searchKeys: [String]
+    private let surfaceIDs: Set<Int>
     private var rows: [Int] = []
+    private var teamContext: TeamContext?
+    private var suggestedIDs: Set<Int>?
+    private var loading = false
+    private let gameTitle = NSTextField(wrappingLabelWithString: "")
+    private let gameDetail = NSTextField(wrappingLabelWithString: "")
+    private let summary = NSStackView()
+    private var normalSearchTop: NSLayoutConstraint!
+    private var gameSearchTop: NSLayoutConstraint!
     private let search = NSSearchField()
     private let table = NSTableView()
     private let count = NSTextField(labelWithString: "")
     private let play = NSButton()
     private let stop = NSButton()
+    private let searchAll = NSButton()
     private var onPick: ((Int?) -> Void)?
 
     init(surfaces: [Surface]) {
         self.surfaces = surfaces
+        surfaceIDs = Set(surfaces.map(\.id))
         self.searchKeys = surfaces.map { Self.normalize($0.label + " " + ($0.location ?? "")) }
         super.init(nibName: nil, bundle: nil)
     }
@@ -31,6 +49,16 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 410, height: 316))
+        gameTitle.font = .systemFont(ofSize: 14, weight: .semibold)
+        gameTitle.maximumNumberOfLines = 2
+        gameDetail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        gameDetail.textColor = .secondaryLabelColor
+        gameDetail.maximumNumberOfLines = 4
+        summary.orientation = .vertical
+        summary.alignment = .leading
+        summary.spacing = 3
+        summary.addArrangedSubview(gameTitle)
+        summary.addArrangedSubview(gameDetail)
         search.placeholderString = "Search venues, surfaces or cities"
         search.setAccessibilityLabel("Find a surface")
         search.delegate = self
@@ -41,6 +69,7 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         table.headerView = nil
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.rowHeight = 44
+        table.allowsEmptySelection = true
         table.dataSource = self
         table.delegate = self
         table.target = self
@@ -59,15 +88,26 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         stop.bezelStyle = .rounded
         stop.target = self
         stop.action = #selector(clearRink)
+        searchAll.title = "Search all rinks"
+        searchAll.bezelStyle = .rounded
+        searchAll.target = self
+        searchAll.action = #selector(showAllRinks)
         count.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         count.textColor = .secondaryLabelColor
-        let actions = NSStackView(views: [count, NSView(), stop, play])
-        for subview in [search, scroll, actions] {
+        let actions = NSStackView(views: [count, NSView(), searchAll, stop, play])
+        for subview in [summary, search, scroll, actions] {
             view.addSubview(subview)
             subview.translatesAutoresizingMaskIntoConstraints = false
         }
+        normalSearchTop = search.topAnchor.constraint(equalTo: view.topAnchor, constant: 12)
+        gameSearchTop = search.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 8)
         NSLayoutConstraint.activate([
-            search.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
+            normalSearchTop,
+            summary.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
+            summary.leadingAnchor.constraint(equalTo: search.leadingAnchor),
+            summary.trailingAnchor.constraint(equalTo: search.trailingAnchor),
+            gameTitle.widthAnchor.constraint(equalTo: summary.widthAnchor),
+            gameDetail.widthAnchor.constraint(equalTo: summary.widthAnchor),
             search.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             search.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 8),
@@ -80,32 +120,92 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         ])
     }
 
-    func prepare(pane: Int, selected: Int?, onPick: @escaping (Int?) -> Void) {
+    func prepare(pane: Int, selected: Int?, team: TeamContext? = nil, onPick: @escaping (Int?) -> Void) {
         _ = view
+        let wasLoading = loading
         self.onPick = onPick
+        teamContext = team
+        suggestedIDs = nil
+        loading = false
+        var preferred: Int? = team == nil ? selected : nil
+        if let team {
+            switch team.match {
+            case .loading: loading = true
+            case let .exact(id) where surfaceIDs.contains(id):
+                preferred = id
+                suggestedIDs = [id]
+            case let .candidates(ids):
+                let available = surfaceIDs.intersection(ids)
+                if !available.isEmpty { suggestedIDs = available }
+            default: break
+            }
+        }
+        normalSearchTop.isActive = false
+        gameSearchTop.isActive = false
+        summary.isHidden = team == nil
+        gameTitle.stringValue = team?.title ?? ""
+        gameDetail.stringValue = team?.detail ?? ""
+        (team == nil ? normalSearchTop : gameSearchTop)?.isActive = true
+        let size = team == nil ? NSSize(width: 410, height: 316) : NSSize(width: 440, height: 390)
+        preferredContentSize = size
+        view.setFrameSize(size)
         search.stringValue = ""
+        search.isEnabled = !loading
+        table.isEnabled = !loading
+        searchAll.isHidden = suggestedIDs == nil
+        stop.isHidden = team != nil
         play.title = pane == 0 ? "Play on A" : "Play on B"
-        stop.isEnabled = selected != nil
-        filter(preferred: selected)
+        stop.isEnabled = team == nil && selected != nil
+        filter(preferred: preferred)
+        if wasLoading && !loading && view.window?.isKeyWindow == true { view.window?.makeFirstResponder(search) }
+    }
+
+    func cancel() {
+        onPick = nil
+        if isViewLoaded {
+            table.deselectAll(nil)
+            stop.isEnabled = false
+            play.isEnabled = false
+        }
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(search)
+        if search.isEnabled { view.window?.makeFirstResponder(search) }
     }
 
     func controlTextDidChange(_ notification: Notification) { filter(preferred: nil) }
 
     private func filter(preferred: Int?) {
         let terms = Self.normalize(search.stringValue).split(whereSeparator: { $0.isWhitespace })
-        rows = surfaces.indices.filter { index in terms.allSatisfy { searchKeys[index].contains($0) } }
-        count.stringValue = rows.count == 1 ? "1 surface" : "\(rows.count) surfaces"
-        table.reloadData()
-        play.isEnabled = !rows.isEmpty
-        if !rows.isEmpty {
-            let row = preferred.flatMap { id in rows.firstIndex { surfaces[$0].id == id } } ?? 0
-            select(row)
+        rows = loading ? [] : surfaces.indices.filter { index in
+            (suggestedIDs?.contains(surfaces[index].id) ?? true) && terms.allSatisfy { searchKeys[index].contains($0) }
         }
+        search.placeholderString = suggestedIDs == nil ? "Search venues, surfaces or cities" : "Search suggested surfaces"
+        let unit = suggestedIDs == nil ? "surface" : "suggested surface"
+        count.stringValue = loading ? "" : "\(rows.count) \(unit)\(rows.count == 1 ? "" : "s")"
+        table.reloadData()
+        table.deselectAll(nil)
+        if let row = preferred.flatMap({ id in rows.firstIndex { surfaces[$0].id == id } }) {
+            select(row)
+        } else if teamContext == nil && !rows.isEmpty {
+            select(0)
+        }
+        syncPlay()
+    }
+
+    @objc private func showAllRinks() {
+        suggestedIDs = nil
+        searchAll.isHidden = true
+        search.stringValue = ""
+        filter(preferred: nil)
+        view.window?.makeFirstResponder(search)
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { syncPlay() }
+
+    private func syncPlay() {
+        play.isEnabled = onPick != nil && !loading && rows.indices.contains(table.selectedRow)
     }
 
     private func select(_ row: Int) {
@@ -152,8 +252,10 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
     }
 
     @objc private func playSelected() {
-        guard rows.indices.contains(table.selectedRow) else { return }
+        guard play.isEnabled, rows.indices.contains(table.selectedRow) else { return }
         onPick?(surfaces[rows[table.selectedRow]].id)
     }
-    @objc private func clearRink() { onPick?(nil) }
+    @objc private func clearRink() {
+        if stop.isEnabled { onPick?(nil) }
+    }
 }

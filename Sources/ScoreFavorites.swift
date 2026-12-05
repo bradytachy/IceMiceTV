@@ -7,11 +7,15 @@ struct ScoreFavorite: Equatable, Identifiable {
     let kind: Kind
     let name: String
     let division: String
+    let clubScheduleURL: URL?
+    let clubTimeZone: TimeZone?
     private let scope: Scope
     private let scopeID: Int
     private let teamID: Int?
+    var hasTeamID: Bool { teamID != nil }
 
-    init?(kind: Kind, name: String, link: String, division: String = "") {
+    init?(kind: Kind, name: String, link: String, division: String = "",
+          clubScheduleLink: String = "", clubTimeZone: TimeZone = .current) {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let level = kind == .team ? division.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         guard !label.isEmpty, label.count <= 120, level.count <= 120,
@@ -37,6 +41,37 @@ struct ScoreFavorite: Equatable, Identifiable {
         self.scope = scope
         self.scopeID = scopeID
         self.teamID = teamID
+        let clubLink = clubScheduleLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clubLink.isEmpty {
+            guard kind == .team, let url = Self.clubURL(clubLink) else { return nil }
+            self.clubScheduleURL = url
+            self.clubTimeZone = clubTimeZone
+        } else {
+            self.clubScheduleURL = nil
+            self.clubTimeZone = nil
+        }
+    }
+
+    /// Crossbar clubs have custom domains. Keep only a public team games path.
+    static func clubURL(_ link: String) -> URL? {
+        guard link.utf8.count <= 1024, !link.contains("\\"),
+              let parts = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443, parts.query == nil, parts.fragment == nil,
+              let host = parts.host?.lowercased(), host.utf8.count <= 253 else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2, let last = labels.last, last.utf8.allSatisfy({ (97...122).contains($0) }),
+              last.count >= 2, !["local", "localhost", "internal", "test", "invalid", "onion"].contains(String(last)),
+              labels.allSatisfy({ label in
+                  !label.isEmpty && label.count <= 63 && label.first != "-" && label.last != "-" &&
+                  label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+              }) else { return nil }
+        let path = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        let route = path.last == "" ? Array(path.dropLast()) : path
+        guard route.count == 3 || (route.count == 4 && route[3] == "games"),
+              route[0].isEmpty, route[1] == "team", !route[2].isEmpty,
+              route[2].utf8.allSatisfy({ (48...57).contains($0) }), let id = Int(route[2]), id > 0 else { return nil }
+        return URL(string: "https://\(host)/team/\(id)/games")
     }
 
     var id: String {
@@ -133,8 +168,13 @@ struct ScoreFavorites {
         var ids = Set<String>()
         return stored.compactMap { entry in
             guard let item = entry as? [String: String], let type = item["kind"], let kind = ScoreFavorite.Kind(rawValue: type),
-                  let name = item["name"], let link = item["link"],
-                  let favorite = ScoreFavorite(kind: kind, name: name, link: link, division: item["division"] ?? ""),
+                  let name = item["name"], let link = item["link"] else { return nil }
+            let level = item["division"] ?? ""
+            let linked = item["clubTimeZone"].flatMap(TimeZone.init(identifier:)).flatMap { zone in
+                ScoreFavorite(kind: kind, name: name, link: link, division: level,
+                              clubScheduleLink: item["clubSchedule"] ?? "", clubTimeZone: zone)
+            }
+            guard let favorite = linked ?? ScoreFavorite(kind: kind, name: name, link: link, division: level),
                   ids.insert(favorite.id).inserted else { return nil }
             return favorite
         }
@@ -151,7 +191,12 @@ struct ScoreFavorites {
     func remove(_ id: String) { write(all.filter { $0.id != id }) }
 
     private func write(_ items: [ScoreFavorite]) {
-        defaults.set(items.map { ["kind": $0.kind.rawValue, "name": $0.name, "division": $0.division,
-                                  "link": $0.gamesURL.absoluteString] }, forKey: key)
+        defaults.set(items.map { favorite in
+            var item = ["kind": favorite.kind.rawValue, "name": favorite.name, "division": favorite.division,
+                        "link": favorite.gamesURL.absoluteString]
+            item["clubSchedule"] = favorite.clubScheduleURL?.absoluteString
+            item["clubTimeZone"] = favorite.clubTimeZone?.identifier
+            return item
+        }, forKey: key)
     }
 }

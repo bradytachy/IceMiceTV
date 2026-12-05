@@ -12,5 +12,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Verify public full-season team game pages
-        run: python3 Tests/DiscoveryProof/CrossbarProbe.py --inspect
+      - name: Run the native Watch schedule loaders against both public SHAW team schedules
+        run: |
+          swiftc -swift-version 5 Sources/GameSheetScores.swift Sources/GameSheetFinals.swift Sources/ScoreFavorites.swift Sources/GameSheetTeamSchedule.swift Sources/CrossbarSchedule.swift Sources/RinkChooser.swift Sources/ScheduledRinkResolver.swift Sources/WatchScheduleLookup.swift Tests/DiscoveryProof/NativeWatch.swift -o "$RUNNER_TEMP/watch"
+          "$RUNNER_TEMP/watch"
