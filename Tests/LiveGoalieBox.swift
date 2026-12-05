@@ -19,13 +19,19 @@ import WebKit
             if shape["final"] as? Bool == true { break }
         }
         print("Public box score structure:", shape)
+        let click = try? await page.callAsyncJavaScript("""
+            const b=[...document.querySelectorAll('button,[role=tab],a')].find(n=>n.getBoundingClientRect().width && n.textContent.trim().toLowerCase()==='box score'); if(b)b.click(); return !!b;
+            """, arguments:[:],in:nil,contentWorld:.defaultClient)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
         let v = try await page.callAsyncJavaScript("""
-            return {labels:[...document.querySelectorAll('[role=tab],button,a')].map(e=>({label:e.innerText.trim(), path:e.pathname||''})).filter(e=>e.label.length<50 && /summary|roster|goalie|player stats|box score|statistics|scoring|game stats/i.test(e.label)).slice(0,30),
-              images:[...document.querySelectorAll('table')].filter(t=>t.getBoundingClientRect().width).map(t=>[...t.tBodies[0].rows[0].querySelectorAll('img')].map(i=>i.getAttribute('src')?.split('?')[0])),
-              headings:[...document.querySelectorAll('h1,h2,h3,h4')].map(e=>e.textContent.trim()).filter(t=>/scor|team|goalie|player|shot/i.test(t)).slice(0,40)};
+            return [...document.querySelectorAll('table')].filter(t=>t.getBoundingClientRect().width).map(t=>({
+                head:[...(t.tHead?.rows[0]?.cells||[])].map(x=>x.textContent.trim()),
+                labels:[...(t.tBodies[0]?.rows[0]?.cells||[])].map((c,i)=>i<2?'label':c.innerText.trim()).filter(x=>/^[\\d:.% -]+$/.test(x)),
+                section:(()=>{let el=t;const a=[];for(let i=0;el && i<5;i++,el=el.parentElement){const prev=el.previousElementSibling;if(prev&&!prev.querySelector('table'))a.push(prev.innerText.slice(0,40));}return a;})()
+            }));
             """, arguments: [:], in:nil, contentWorld:.defaultClient)
         let bytes = try JSONSerialization.data(withJSONObject: v)
-        print("Public goalie sections:", String(decoding:bytes,as:UTF8.self))
+        print("Public box tab:", click ?? "unknown", String(decoding:bytes,as:UTF8.self))
         guard shape["final"] as? Bool == true else { exit(1) }
     }
 }
