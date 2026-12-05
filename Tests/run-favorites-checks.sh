@@ -19,7 +19,8 @@ search=(Sources/GameSheetTeamSearch.swift)
 catalog=(Sources/GameSheetTeamCatalog.swift)
 providers=(Sources/GameSheetTeamSchedule.swift Sources/CrossbarSchedule.swift Sources/RinkChooser.swift
            Sources/ScheduledRinkResolver.swift Sources/WatchScheduleLookup.swift)
-editor=("${model[@]}" "${providers[@]}" "${search[@]}" "${catalog[@]}" Sources/GameSheetFavoriteFinder.swift Sources/FavoriteScoresView.swift)
+editor=("${model[@]}" "${providers[@]}" "${search[@]}" "${catalog[@]}" Sources/GameSheetFavoriteFinder.swift Sources/GameSheetGoalies.swift Sources/FavoriteScoresView.swift)
+check CompetitionGoalieChecks "${editor[@]}"
 check ScoreFavoritesChecks "${model[@]}"
 check GameSheetTeamSearchChecks Sources/GameSheetFinals.swift "${search[@]}"
 check GameSheetTeamCatalogChecks "${catalog[@]}"

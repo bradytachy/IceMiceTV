@@ -1,17 +1,88 @@
-name: Check public goalie score data
+name: Publish IceMiceTV 1.5.0
 on:
   push:
-    branches: [release-candidate]
+    branches: [main, release-candidate]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'Tests/**'
+      - 'Tools/RefreshGameSheetCatalog.swift'
+      - 'Sources/**'
+      - 'Resources/web/**'
+      - 'Info.plist'
+  workflow_dispatch:
+
+concurrency: publish-icemicetv-1.5.0-${{ github.ref }}
 permissions:
-  contents: read
+  contents: write
+
 jobs:
-  public-box:
+  check-scores:
     runs-on: macos-15
-    timeout-minutes: 4
+    timeout-minutes: 18
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - run: |
-          swiftc -parse-as-library Tests/LiveGoalieBox.swift -o "$RUNNER_TEMP/check-box"
+      - name: Check published GameSheet box score
+        run: |
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetGoalies.swift Tests/LiveGoalieBox.swift -o "$RUNNER_TEMP/check-box"
           "$RUNNER_TEMP/check-box"
+      - name: Check team discovery, favorites on both tabs, and live GameSheet results
+        run: ./Tests/run-favorites-checks.sh --live
+      - name: Check Watch favorite team shortcuts and public team schedules
+        run: ./Tests/run-watch-checks.sh --live
+      - name: Test refreshing the release catalog from the public directory
+        if: github.ref == 'refs/heads/release-candidate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/RefreshGameSheetCatalog"
+          sample="$RUNNER_TEMP/teams.json"
+          cp Resources/data/gamesheet-teams.json "$sample"
+          day="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["date"])' "$sample")"
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetTeamCatalog.swift Tools/RefreshGameSheetCatalog.swift -o "$tool"
+          "$tool" --self-test
+          "$tool" "$day" "$sample"
+      - name: Package the tested Apple Silicon app
+        run: |
+          ./package.sh dist
+          cd dist
+          shasum -a 256 IceMiceTV-1.5.0-macOS.zip > IceMiceTV-1.5.0-macOS.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-mac-app
+          path: dist/IceMiceTV-1.5.0-macOS.zip*
+          if-no-files-found: error
+  publish:
+    needs: check-scores
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-mac-app
+      - name: Verify and publish the tested package
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip=IceMiceTV-1.5.0-macOS.zip
+          tag=v1.5.0
+          sha256sum --check "$zip.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.5.0" \
+              --notes "Link multiple tournament registrations to one favorite and see published goaltending and shot statistics beside recent finals. For Apple Silicon Macs running macOS 12 or later."
+          fi
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
+            gh release edit "$tag" --draft=false
+          fi
+          mkdir verify
+          gh release download "$tag" --dir verify
+          ( cd verify && sha256sum --check "$zip.sha256" )

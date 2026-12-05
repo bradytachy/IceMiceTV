@@ -6,6 +6,9 @@ enum GameSheetFinals {
         let awayScore: Int, homeScore: Int
         let date: String, url: String, awayDivision: String, homeDivision: String
         var playedAt: Date? = nil
+        var favoriteHome: Bool? = nil
+        var isShootout = false
+        var awayID: Int? = nil, homeID: Int? = nil
     }
 
     enum ReadError: Error { case unavailable, incomplete }
@@ -129,9 +132,12 @@ enum GameSheetFinals {
                 guard let status = (game["status"] as? String)?.lowercased() else { throw ReadError.incomplete }
                 if nonfinal.contains(status) { continue }
                 let away = try Team(game["visitor"]), home = try Team(game["home"])
+                var favoriteHome: Bool?
                 if let nameKey {
-                    guard try away.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID)
-                            || home.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID) else { continue }
+                    let a = try away.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID)
+                    let h = try home.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID)
+                    guard a || h else { continue }
+                    if a != h { favoriteHome = h }
                 }
                 guard ["final", "final/ot", "final/so", "completed"].contains(status),
                       let stamp, let id = integer(game["gameId"]) ?? integer(game["id"]), id > 0,
@@ -140,7 +146,8 @@ enum GameSheetFinals {
                 let row = Row(away: away.name, home: home.name, awayScore: a, homeScore: h,
                               date: label.isEmpty ? DateFormatter.localizedString(from: stamp, dateStyle: .medium, timeStyle: .short) : label,
                               url: "https://gamesheetstats.com/seasons/\(season)/games/\(id)",
-                              awayDivision: away.division, homeDivision: home.division, playedAt: stamp)
+                              awayDivision: away.division, homeDivision: home.division, playedAt: stamp,
+                              favoriteHome: favoriteHome, isShootout: status == "final/so", awayID: away.id, homeID: home.id)
                 finals[id] = (stamp, row)
             }
             offset += games.count

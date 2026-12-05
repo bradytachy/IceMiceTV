@@ -16,10 +16,12 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
     private let fields = NSStackView()
     private let find = NSButton()
     private var finder: GameSheetFavoriteFinder?
+    private let originalFavorite: ScoreFavorite?
     private let proposedNames: [String]
     private var previousKind: Int
 
     init(favorite: ScoreFavorite?, page: URL?) {
+        originalFavorite = favorite
         let publicPage = page.flatMap(GameSheetScores.destination)
         let parts = publicPage?.pathComponents ?? []
         let query = page.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
@@ -82,10 +84,12 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
 
     var selection: ScoreFavorite? {
         let team = kind.selectedSegment == 0
-        return ScoreFavorite(kind: team ? .team : .league, name: name.stringValue,
+        var selected = ScoreFavorite(kind: team ? .team : .league, name: name.stringValue,
                              link: link.stringValue, division: team ? division.stringValue : "",
                              clubScheduleLink: team ? clubLink.stringValue : "",
                              clubTimeZone: clubZone.titleOfSelectedItem.flatMap(TimeZone.init(identifier:)) ?? .current)
+        if let originalFavorite, originalFavorite.id == selected?.id { selected?.additional = originalFavorite.additional }
+        return selected
     }
 
     private func updateFields() {
@@ -179,7 +183,7 @@ private final class FavoriteScoreCard: NSBox {
     let rows = NSStackView()
     let nextGame = NSStackView()
 
-    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void, edit: @escaping () -> Void) {
+    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void, registrations: @escaping () -> Void, edit: @escaping () -> Void) {
         super.init(frame: .zero)
         boxType = .custom
         titlePosition = .noTitle
@@ -216,6 +220,9 @@ private final class FavoriteScoreCard: NSBox {
             let club = FavoriteScoreButton("Club schedule ↗") { openClub(page) }
             club.setAccessibilityLabel("Open the club schedule for \(favorite.name) in your browser")
             header.addArrangedSubview(club)
+        }
+        if favorite.kind == .team {
+            header.addArrangedSubview(FavoriteScoreButton("Competitions…", registrations))
         }
         header.addArrangedSubview(gamesButton)
         header.addArrangedSubview(editButton)
@@ -270,8 +277,11 @@ final class FavoriteScoresView: NSView {
     var didChangeFavorites: (() -> Void)?
     var hasFavorites: Bool { !store.all.isEmpty }
 
+    private var registrationFinder: GameSheetFavoriteFinder?
+    private var registrationCheck: Task<Void, Never>?
     private let store: ScoreFavorites
     private let loadFinals: LoadFinals
+    private let goalieLines: @MainActor (GameSheetFinals.Row) async throws -> [String]
     private let loadSchedule: LoadSchedule
     private let scheduledRinks: ScheduledRinkResolver?
     private let openURL: (URL) -> Void
@@ -285,10 +295,12 @@ final class FavoriteScoresView: NSView {
          scheduledRinks: ScheduledRinkResolver? = nil,
          loadFinals: @escaping LoadFinals = { try await $0.recent() },
          loadSchedule: @escaping LoadSchedule = { try await WatchSchedules.games($0, $1) },
+         goalieLines: @escaping @MainActor (GameSheetFinals.Row) async throws -> [String] = GameSheetGoalies.lines,
          openClub: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openURL: @escaping (URL) -> Void, searchDirectory: @escaping (String) -> Void) {
         self.store = store
         self.loadFinals = loadFinals
+        self.goalieLines = goalieLines
         self.loadSchedule = loadSchedule
         self.scheduledRinks = scheduledRinks
         self.openURL = openURL
@@ -336,6 +348,7 @@ final class FavoriteScoresView: NSView {
 
     func deactivate() {
         active = false
+        registrationCheck?.cancel()
         pending.forEach { $0.cancel() }
         pending.removeAll()
     }
@@ -354,6 +367,10 @@ final class FavoriteScoresView: NSView {
         switch response {
         case .alertFirstButtonReturn:
             guard let selection = editor.selection else { return }
+            if let owner = store.all.first(where: { $0.id != original?.id && $0.id != selection.id && !$0.sourceIDs.isDisjoint(with: selection.sourceIDs) }) {
+                notice("Already linked to " + owner.name)
+                return
+            }
             store.save(selection, replacing: original?.id)
         case .alertThirdButtonReturn:
             guard let original else { return }
@@ -362,6 +379,113 @@ final class FavoriteScoresView: NSView {
         }
         if let changed = didChangeFavorites { changed() }
         else if active { reload() }
+    }
+
+    private func notice(_ text: String) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.beginSheetModal(for: window)
+    }
+
+    private func showGames(_ favorite: ScoreFavorite) {
+        if favorite.additional.isEmpty { openURL(favorite.gamesURL) }
+        else { manage(favorite) }
+    }
+
+    private func manage(_ favorite: ScoreFavorite) {
+        guard let window else { return }
+        let panel = NSAlert()
+        panel.messageText = "Competitions for " + favorite.name
+        panel.informativeText = "Choose a registration to view its games, or find another league or tournament for this team."
+        let picker = NSPopUpButton()
+        picker.addItem(withTitle: "Primary · " + favorite.id)
+        for item in favorite.additional { picker.addItem(withTitle: item.title + " · " + String(item.season)) }
+        picker.frame.size = NSSize(width: 360, height: 28)
+        panel.accessoryView = picker
+        panel.addButton(withTitle: "Link competition…")
+        panel.addButton(withTitle: "Open games")
+        if !favorite.additional.isEmpty { panel.addButton(withTitle: "Unlink selected") }
+        let cancel = panel.addButton(withTitle: "Done")
+        cancel.keyEquivalent = "\u{1b}"
+        panel.beginSheetModal(for: window) { [weak self] reply in
+            guard let self, var current = self.store.all.first(where: { $0.id == favorite.id }) else { return }
+            let index = picker.indexOfSelectedItem - 1
+            let selected = favorite.additional.indices.contains(index) ? favorite.additional[index] : nil
+            if reply == .alertFirstButtonReturn { self.findRegistration(current) }
+            else if reply == .alertSecondButtonReturn {
+                if let selected, let source = current.sources.first(where: { $0.id == selected.id }) { self.openURL(source.gamesURL) }
+                else { self.openURL(current.gamesURL) }
+            } else if reply == .alertThirdButtonReturn && !favorite.additional.isEmpty {
+                guard let selected else { self.notice("The primary registration can be changed in Edit Favorite."); return }
+                current.additional.removeAll { $0.id == selected.id }
+                self.store.save(current)
+                self.reload()
+            }
+        }
+    }
+
+    private func findRegistration(_ favorite: ScoreFavorite) {
+        guard let window, registrationFinder == nil else { return }
+        let finder = GameSheetFavoriteFinder(kind: .team) { [weak self] choice in
+            self?.registrationFinder = nil
+            if let choice { self?.review(choice, for: favorite) }
+        }
+        let profile = favorite.name + " " + favorite.division
+        finder.acceptsDivision = { !CatalogMatch.divisionConflicts(favorite: profile, candidate: $0.name, division: $0.division) }
+        registrationFinder = finder
+        finder.present(from: window, startingAt: nil, query: CatalogMatch.clubQuery(favorite.name))
+    }
+
+    private func review(_ choice: GameSheetFavoriteFinder.Choice, for favorite: ScoreFavorite) {
+        let title = [choice.name, choice.division, choice.competitionName].filter { !$0.isEmpty }.joined(separator: " · ")
+        guard let entry = ScoreFavorite.Registration(url: choice.url, title: title),
+              let candidate = ScoreFavorite(kind: .team, name: choice.name, link: choice.url.absoluteString) else { return }
+        if let owner = store.all.first(where: { $0.sourceIDs.contains(entry.id) }) {
+            notice("Already linked to " + owner.name); return
+        }
+        guard !CatalogMatch.divisionConflicts(favorite: favorite.name + " " + favorite.division,
+                                              candidate: choice.name, division: choice.division) else {
+            notice("This registration lists a different division."); return
+        }
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Link this registration to " + favorite.name + "?"
+        let intro = title + "\nSeason \(entry.season) · Team \(entry.team)"
+        let evidence = NSTextField(wrappingLabelWithString: favorite.clubScheduleURL == nil ?
+            "No club schedule is linked. Confirm the team and competition before linking." : "Checking the opponent and start time against your club schedule…")
+        evidence.frame = CGRect(x: 0, y: 0, width: 370, height: 90)
+        alert.informativeText = intro
+        alert.accessoryView = evidence
+        alert.addButton(withTitle: "Link registration")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        registrationCheck?.cancel()
+        if favorite.clubScheduleURL != nil {
+            registrationCheck = Task {
+                async let club = CrossbarSchedule.games(for: favorite)
+                async let tournament = WatchSchedules.registrationEvidenceGames(candidate)
+                do {
+                    let (clubGames, tournamentGames) = try await (club, tournament)
+                    guard !Task.isCancelled else { return }
+                    let matches = WatchSchedules.evidence(tournamentGames, clubGames)
+                    evidence.stringValue = matches.isEmpty ? "No matching opponent and start time found. Link only if you recognize this registration." :
+                        "Matches your club schedule:\n" + matches.prefix(3).map {
+                            "vs. " + $0.opponent + " · " + ($0.displayTime(in: favorite.clubTimeZone ?? .current) ?? "")
+                        }.joined(separator: "\n")
+                } catch {
+                    if !Task.isCancelled { evidence.stringValue = "Schedule comparison unavailable. Check the team and division before linking." }
+                }
+            }
+        }
+        alert.beginSheetModal(for: window) { [weak self] reply in
+            guard let self else { return }
+            self.registrationCheck?.cancel()
+            guard reply == .alertFirstButtonReturn, var current = self.store.all.first(where: { $0.id == favorite.id }),
+                  !self.store.all.contains(where: { $0.sourceIDs.contains(entry.id) }) else { return }
+            current.additional.append(entry)
+            self.store.save(current)
+            self.reload()
+        }
     }
 
     func reload() {
@@ -378,8 +502,8 @@ final class FavoriteScoresView: NSView {
             heading.font = .systemFont(ofSize: 16, weight: .semibold)
             list.addArrangedSubview(heading)
             for favorite in members {
-                let card = FavoriteScoreCard(favorite: favorite, allGames: { [weak self] in self?.openURL(favorite.gamesURL) },
-                                             openClub: openClub,
+                let card = FavoriteScoreCard(favorite: favorite, allGames: { [weak self] in self?.showGames(favorite) },
+                                             openClub: openClub, registrations: { [weak self] in self?.manage(favorite) },
                                              edit: { [weak self] in self?.edit(favorite, link: nil) })
                 list.addArrangedSubview(card)
                 card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
@@ -474,6 +598,7 @@ final class FavoriteScoresView: NSView {
     }
 
     private func display(_ games: [GameSheetFinals.Row], in rows: NSStackView) {
+        var detailsToLoad: [(GameSheetFinals.Row, NSTextField)] = []
         for game in games {
             let sameDivision = game.awayDivision == game.homeDivision
             let away = sameDivision || game.awayDivision.isEmpty ? game.away : "\(game.away) (\(game.awayDivision))"
@@ -513,6 +638,26 @@ final class FavoriteScoresView: NSView {
             }
             rows.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+            let stats = NSTextField(wrappingLabelWithString: "Loading shot and goalie stats…")
+            stats.font = .systemFont(ofSize: 13)
+            stats.textColor = .secondaryLabelColor
+            rows.addArrangedSubview(stats)
+            stats.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+            rows.setCustomSpacing(12, after: stats)
+            detailsToLoad.append((game, stats))
         }
+        pending.append(Task { [goalieLines] in
+            for (game, label) in detailsToLoad {
+                guard !Task.isCancelled else { return }
+                do {
+                    let lines = try await goalieLines(game)
+                    guard !Task.isCancelled else { return }
+                    label.stringValue = lines.isEmpty ? "Shot and goalie stats were not published." : lines.joined(separator: "\n")
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    label.stringValue = "Goalie stats unavailable · Open box score or reload."
+                }
+            }
+        })
     }
 }
