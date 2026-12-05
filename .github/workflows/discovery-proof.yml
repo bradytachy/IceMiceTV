@@ -12,5 +12,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Check game venues and start times from three public schedules
-        run: python3 Tests/DiscoveryProof/ScheduleProbe.py --as-of 2026-12-05T21:00:00Z 17096:604602 16881:602127 16881:602129
+      - name: Verify fields from the viewer's public schedule client
+        run: |
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Tests/DiscoveryProof/ScheduleProbe.swift -o "$RUNNER_TEMP/schedule"
+          "$RUNNER_TEMP/schedule" 2026-12-05T21:00:00Z 17096:604602 16881:602127 16881:602129
