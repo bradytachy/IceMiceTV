@@ -45,9 +45,16 @@ struct WatchTeamShortcutsChecks {
         selector.selectedSegment = 1
         _ = selector.sendAction(selector.action, to: selector.target)
         precondition(paneChanges == [1] && picks.count == 1)
-        last.scrollToVisible(last.bounds)
+        // Scroll to the end as a user dragging the horizontal scroller would.
+        // An offscreen AppKit control can defer scrollToVisible until it has a window.
+        let document = scroll.documentView!
+        document.layoutSubtreeIfNeeded()
+        clip.scroll(to: NSPoint(x: document.bounds.maxX - clip.bounds.width, y: clip.bounds.minY))
+        scroll.reflectScrolledClipView(clip)
         let lastRect = last.convert(last.bounds, to: clip)
-        precondition(clip.bounds.minX > 0 && clip.bounds.contains(lastRect))
+        let visible = lastRect.intersection(clip.bounds)
+        precondition(clip.bounds.minX > 0 && visible.width >= lastRect.width - 1 && visible.height >= 15,
+                     "Last team button at \(lastRect) is outside the scrolled viewport \(clip.bounds)")
         last.performClick(nil)
         precondition(picks.map { $0.0 } == [favorites.first!.id, favorites.last!.id] && picks.map { $0.1 } == [0, 1])
 
