@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Check the public competition directory with real team names
+      - name: Discover and distinguish teams from their names
         run: |
-          swiftc -parse-as-library Tests/DiscoveryProof/DirectoryCheck.swift -o "$RUNNER_TEMP/directory"
-          "$RUNNER_TEMP/directory"
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Tests/DiscoveryProof/SeasonTeams.swift Tests/DiscoveryProof/TeamNameProof.swift -o "$RUNNER_TEMP/team-name-proof"
+          "$RUNNER_TEMP/team-name-proof" --verify
