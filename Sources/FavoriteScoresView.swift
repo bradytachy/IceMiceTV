@@ -10,6 +10,8 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
     private let nameLabel = NSTextField(labelWithString: "")
     private let divisionLabel = NSTextField(labelWithString: "Division (optional)")
     private let fields = NSStackView()
+    private let find = NSButton()
+    private var finder: GameSheetFavoriteFinder?
     private let proposedNames: [String]
     private var previousKind: Int
 
@@ -39,15 +41,23 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
         link.placeholderString = "Paste a public GameSheet link"
         link.setAccessibilityLabel("GameSheet link")
         division.setAccessibilityLabel("Division (optional)")
+        find.bezelStyle = .rounded
+        find.target = self
+        find.action = #selector(findLink)
+        find.setContentCompressionResistancePriority(.required, for: .horizontal)
+        name.target = self
+        name.action = #selector(submitName)
         fields.orientation = .vertical
         fields.alignment = .leading
         fields.spacing = 5
-        for view in [kind, nameLabel, name, NSTextField(labelWithString: "GameSheet link"), link, divisionLabel, division] as [NSView] {
+        let nameRow = NSStackView(views: [name, find])
+        nameRow.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        for view in [kind, nameLabel, nameRow, NSTextField(labelWithString: "GameSheet link"), link, divisionLabel, division] as [NSView] {
             fields.addArrangedSubview(view)
         }
         for field in [name, link, division] {
             field.delegate = self
-            field.widthAnchor.constraint(equalToConstant: 360).isActive = true
+            if field !== name { field.widthAnchor.constraint(equalToConstant: 360).isActive = true }
         }
         // Reserve both team fields when sizing the sheet so changing type cannot
         // push the division outside the alert's accessory area.
@@ -64,7 +74,10 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
 
     private func updateFields() {
         let isTeam = kind.selectedSegment == 0
-        nameLabel.stringValue = isTeam ? "Team name on GameSheet" : "League or tournament name"
+        find.title = isTeam ? "Find My Team…" : "Find Competition…"
+        let usesTeamID = isTeam && ScoreFavorite(kind: .team, name: "Team", link: link.stringValue)?.hasTeamID == true
+        nameLabel.stringValue = isTeam ? (usesTeamID ? "Display name" : (link.stringValue.isEmpty ? "Search by team name" : "Team name on GameSheet")) : "League or tournament name"
+        name.placeholderString = isTeam && link.stringValue.isEmpty ? "Type a team name" : nil
         name.setAccessibilityLabel(nameLabel.stringValue)
         link.toolTip = isTeam ? "Paste the team's GameSheet page or its season or tournament link." :
                                 "Paste the GameSheet league, season or tournament link."
@@ -82,7 +95,35 @@ final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
         updateFields()
     }
 
-    func controlTextDidChange(_ notification: Notification) { alert.buttons[0].isEnabled = selection != nil }
+    @MainActor @objc private func findLink() {
+        guard finder == nil else { return }
+        let picker = GameSheetFavoriteFinder(kind: kind.selectedSegment == 0 ? .team : .league) { [weak self] choice in
+            self?.finder = nil
+            if let choice { self?.useFoundLink(choice) }
+        }
+        finder = picker
+        picker.present(from: alert.window, startingAt: GameSheetScores.pastedLink(link.stringValue), query: name.stringValue)
+    }
+
+    @MainActor @objc private func submitName() {
+        if link.stringValue.isEmpty { findLink() }
+        else if let save = alert.buttons.first, save.isEnabled { save.performClick(nil) }
+    }
+
+    func useFoundLink(_ choice: GameSheetFavoriteFinder.Choice) {
+        // Preserve a custom display name when reopening the same team in the finder.
+        let original = selection
+        let new = ScoreFavorite(kind: kind.selectedSegment == 0 ? .team : .league, name: choice.name,
+                                link: choice.url.absoluteString, division: choice.division)
+        if original?.id != new?.id || name.stringValue.isEmpty {
+            name.stringValue = choice.name
+            division.stringValue = choice.division
+        }
+        link.stringValue = choice.url.absoluteString
+        updateFields()
+    }
+
+    func controlTextDidChange(_ notification: Notification) { updateFields() }
 }
 
 private final class FavoriteScoreButton: NSButton {
@@ -103,6 +144,71 @@ private final class FavoriteScoreButton: NSButton {
 
 private final class FavoriteList: NSStackView {
     override var isFlipped: Bool { true }
+}
+
+/// NSBox draws an adaptive background in both light and dark system appearances.
+private final class FavoriteScoreCard: NSBox {
+    let rows = NSStackView()
+
+    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, edit: @escaping () -> Void) {
+        super.init(frame: .zero)
+        boxType = .custom
+        titlePosition = .noTitle
+        borderWidth = 1
+        borderColor = .separatorColor
+        fillColor = .controlBackgroundColor
+        cornerRadius = 10
+        contentViewMargins = .zero
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(favorite.name)
+
+        let name = NSTextField(labelWithString: favorite.name)
+        name.font = .systemFont(ofSize: 19, weight: .semibold)
+        name.lineBreakMode = .byTruncatingTail
+        name.toolTip = favorite.name
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let identity = NSStackView(views: [name])
+        identity.orientation = .vertical
+        identity.alignment = .leading
+        identity.spacing = 3
+        if !favorite.division.isEmpty {
+            let division = NSTextField(labelWithString: favorite.division)
+            division.textColor = .secondaryLabelColor
+            division.lineBreakMode = .byTruncatingTail
+            division.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            identity.addArrangedSubview(division)
+        }
+        let gamesButton = FavoriteScoreButton("All Games", allGames)
+        gamesButton.setAccessibilityLabel("All games for \(favorite.name)")
+        let editButton = FavoriteScoreButton("Edit…", edit)
+        editButton.setAccessibilityLabel("Edit favorite \(favorite.name)")
+        let header = NSStackView(views: [identity, NSView(), gamesButton, editButton])
+        header.spacing = 10
+        let divider = NSBox()
+        divider.boxType = .separator
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 8
+        let content = contentView!
+        for view in [header, divider, rows] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
+            divider.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            rows.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 8),
+            rows.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            rows.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("FavoriteScoreCard is created programmatically") }
 }
 
 final class FavoriteScoresView: NSView {
@@ -128,7 +234,7 @@ final class FavoriteScoresView: NSView {
         super.init(frame: .zero)
 
         let heading = NSTextField(labelWithString: "Recent finals")
-        heading.font = .systemFont(ofSize: 21, weight: .semibold)
+        heading.font = .systemFont(ofSize: 25, weight: .bold)
         let search = FavoriteScoreButton("Find Scores") { searchDirectory("") }
         search.toolTip = "Search GameSheet for a league or tournament"
         let add = FavoriteScoreButton("Add Favorite…") { [weak self] in self?.addFavorite(link: nil) }
@@ -140,8 +246,8 @@ final class FavoriteScoresView: NSView {
         scroll.autohidesScrollers = true
         list.orientation = .vertical
         list.alignment = .leading
-        list.spacing = 16
-        list.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 12, right: 0)
+        list.spacing = 12
+        list.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
         scroll.documentView = list
         for view in [toolbar, scroll] as [NSView] {
             addSubview(view)
@@ -149,10 +255,10 @@ final class FavoriteScoresView: NSView {
         }
         list.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            toolbar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            toolbar.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            scroll.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 12),
+            toolbar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
+            toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
+            toolbar.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            scroll.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 18),
             scroll.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -200,34 +306,22 @@ final class FavoriteScoresView: NSView {
         guard active else { return }
         pending?.cancel()
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let groups = store.all.map { favorite -> (ScoreFavorite, NSStackView) in
-            let rows = NSStackView()
-            rows.orientation = .vertical
-            rows.alignment = .leading
-            rows.spacing = 4
-            let summary = NSTextField(labelWithString: favorite.division.isEmpty ? favorite.name : "\(favorite.name) · \(favorite.division)")
-            summary.font = .boldSystemFont(ofSize: 15)
-            summary.lineBreakMode = .byTruncatingTail
-            summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let games = FavoriteScoreButton("All Games") { [weak self] in self?.openURL(favorite.gamesURL) }
-            games.toolTip = "Open all games for \(favorite.name)"
-            let edit = FavoriteScoreButton("Edit…") { [weak self] in self?.edit(favorite, link: nil) }
-            edit.setAccessibilityLabel("Edit favorite \(favorite.name)")
-            let header = NSStackView(views: [summary, NSView(), games, edit])
-            header.spacing = 8
-            let divider = NSBox()
-            divider.boxType = .separator
-            let section = NSStackView(views: [header, divider, rows])
-            section.orientation = .vertical
-            section.alignment = .leading
-            section.spacing = 5
-            list.addArrangedSubview(section)
-            NSLayoutConstraint.activate([section.widthAnchor.constraint(equalTo: list.widthAnchor),
-                                         header.widthAnchor.constraint(equalTo: section.widthAnchor),
-                                         divider.widthAnchor.constraint(equalTo: section.widthAnchor),
-                                         rows.widthAnchor.constraint(equalTo: section.widthAnchor)])
-            Self.status("Loading scores…", in: rows)
-            return (favorite, rows)
+        var groups: [(ScoreFavorite, NSStackView)] = []
+        let favorites = store.all
+        for kind in [ScoreFavorite.Kind.team, .league] {
+            let members = favorites.filter { $0.kind == kind }
+            guard !members.isEmpty else { continue }
+            let heading = NSTextField(labelWithString: kind == .team ? "Favorite teams" : "Favorite leagues and tournaments")
+            heading.font = .systemFont(ofSize: 16, weight: .semibold)
+            list.addArrangedSubview(heading)
+            for favorite in members {
+                let card = FavoriteScoreCard(favorite: favorite, allGames: { [weak self] in self?.openURL(favorite.gamesURL) },
+                                             edit: { [weak self] in self?.edit(favorite, link: nil) })
+                list.addArrangedSubview(card)
+                card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+                Self.status("Loading scores…", in: card.rows)
+                groups.append((favorite, card.rows))
+            }
         }
 
         guard !groups.isEmpty else { return }
@@ -269,20 +363,38 @@ final class FavoriteScoresView: NSView {
             let title = "\(away) \(game.awayScore) – \(game.homeScore) \(home)"
             let details = [sameDivision ? game.homeDivision : "", game.date]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
-            let line = details.isEmpty ? title : title + "   ·   " + details
-            if let url = GameSheetScores.pastedLink(game.url) {
-                let button = FavoriteScoreButton(line) { [weak self] in self?.openURL(url) }
-                button.bezelStyle = .inline
-                button.toolTip = "Open box score · " + line
-                button.cell?.lineBreakMode = .byTruncatingTail
-                rows.addArrangedSubview(button)
-                button.widthAnchor.constraint(lessThanOrEqualTo: rows.widthAnchor).isActive = true
-            } else {
-                let label = NSTextField(labelWithString: line)
-                label.lineBreakMode = .byTruncatingTail
-                rows.addArrangedSubview(label)
-                label.widthAnchor.constraint(lessThanOrEqualTo: rows.widthAnchor).isActive = true
+            let line = [title, details].filter { !$0.isEmpty }.joined(separator: " · ")
+            let score = NSTextField(labelWithString: title)
+            score.font = .systemFont(ofSize: 16, weight: .medium)
+            score.lineBreakMode = .byTruncatingTail
+            score.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let summary = NSStackView(views: [score])
+            summary.orientation = .vertical
+            summary.alignment = .leading
+            summary.spacing = 3
+            if !details.isEmpty {
+                let metadata = NSTextField(labelWithString: details)
+                metadata.font = .systemFont(ofSize: 12)
+                metadata.textColor = .secondaryLabelColor
+                metadata.lineBreakMode = .byTruncatingTail
+                metadata.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                summary.addArrangedSubview(metadata)
             }
+            let row = NSStackView(views: [summary, NSView()])
+            row.spacing = 12
+            row.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+            row.toolTip = line
+            if let url = GameSheetScores.pastedLink(game.url) {
+                let button = FavoriteScoreButton("Box score") { [weak self] in self?.openURL(url) }
+                button.setAccessibilityLabel("Open box score: " + line)
+                button.toolTip = line
+                row.addArrangedSubview(button)
+                // Keep the score itself clickable as well as the native keyboard-accessible button.
+                let open = NSClickGestureRecognizer(target: button, action: #selector(NSButton.performClick(_:)))
+                summary.addGestureRecognizer(open)
+            }
+            rows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
         }
     }
 }

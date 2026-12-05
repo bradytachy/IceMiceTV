@@ -27,7 +27,7 @@ shutil.copyfile(source / "LICENSE", res / "LICENSE")
 # Only these checked-in runtime assets belong in a distributable app.
 runtime_files = (
     "IceMiceTV.icns", "dashboard.py", "gamesheet.js", "player.js", "surfaces.json", "update.py",
-    "data/catalog.js",
+    "data/catalog.js", "data/gamesheet-teams.json",
     "web/app.js", "web/index.html", "web/mascot.png", "web/scores-results.js", "web/style.css",
 )
 for name in runtime_files:

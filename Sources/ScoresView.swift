@@ -8,6 +8,7 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     private let content = NSView()
     private let toolbar = NSStackView()
     private lazy var rinkScores = RinkScoresView { [weak self] url in self?.load(url) }
+    private lazy var rinkWidth = rinkScores.widthAnchor.constraint(equalTo: widthAnchor)
     private let store: ScoreFavorites
     private lazy var favorites = FavoriteScoresView(store: store, openURL: { [weak self] url in
         self?.load(url)
@@ -56,7 +57,7 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
         alternatePage.isHidden = true
         let stack = NSStackView(views: [toolbar, rinkScores, content])
         stack.orientation = .vertical
-        stack.alignment = .width
+        stack.alignment = .leading
         stack.spacing = 0
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -67,6 +68,8 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            // Hidden toolbar/rink views can leave a trailing, intrinsic-width column in an NSTabView.
+            content.widthAnchor.constraint(equalTo: widthAnchor),
             favorites.topAnchor.constraint(equalTo: content.topAnchor), favorites.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             favorites.leadingAnchor.constraint(equalTo: content.leadingAnchor), favorites.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
@@ -103,12 +106,22 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
         landing = .rink
         toolbar.isHidden = false
         rinkScores.isHidden = false
+        rinkWidth.isActive = true
         rinkScores.setRinks(selected, preferredPane: pane)
         updateControls()
     }
 
+    func openFavorite(_ favorite: ScoreFavorite) {
+        deactivate()
+        landing = .favorites
+        load(favorite.gamesURL)
+    }
+
     func deactivate() {
-        if landing == .rink { rinkScores.setRinks([]) }
+        if landing == .rink {
+            rinkWidth.isActive = false
+            rinkScores.setRinks([])
+        }
         landing = nil
         discardBrowser()
         favorites.deactivate()
@@ -224,7 +237,7 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     @objc private func openDirectory() { load(GameSheetScores.directory) }
     @objc private func openTournamentPage() { load(GameSheetScores.sunPrairieTournamentPage) }
 
-    @objc private func addFavorite() {
+    @objc func addFavorite() {
         let link = currentURL
         favorites.addFavorite(link: link == GameSheetScores.directory ? nil : link)
     }

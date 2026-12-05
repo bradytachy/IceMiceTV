@@ -65,11 +65,15 @@ import AppKit
         let url = "https://gamesheetstats.com/seasons/12345/games/123"
         let game = GameSheetFinals.Row(away: "SHAW", home: "Sun Prairie", awayScore: 0, homeScore: 7,
                                        date: "Dec 5, 2026", url: url, awayDivision: "Pee Wee", homeDivision: "Pee Wee")
-        let title = "SHAW 0 – 7 Sun Prairie   ·   Pee Wee · Dec 5, 2026"
+        let title = "SHAW 0 – 7 Sun Prairie"
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
-        until { button(title) != nil }
-        precondition(labels().contains("Spring Cup") && labels().contains("SHAW · Pee Wee"))
-        button(title)!.performClick(nil)
+        until { labels().contains(title) }
+        precondition(labels().contains("Favorite teams") && labels().contains("Favorite leagues and tournaments"))
+        precondition(labels().contains("Spring Cup") && labels().contains("SHAW") && labels().contains("Pee Wee"))
+        precondition(labels().contains("Pee Wee · Dec 5, 2026"))
+        let detail = button("Box score")!
+        precondition(detail.accessibilityLabel()?.contains(title) == true)
+        detail.performClick(nil)
         precondition(opened.last?.absoluteString == url)
         pending.removeValue(forKey: "Spring Cup")!.resume(throwing: URLError(.cannotConnectToHost))
         until { labels().contains("Scores unavailable. Try Reload or open All Games.") }
@@ -77,13 +81,19 @@ import AppKit
         let scroll = descendants(view).compactMap { $0 as? NSScrollView }.first!
         precondition(scroll.documentView!.frame.width > 600 && scroll.documentView!.frame.height > 40)
         precondition(scroll.frame.maxY <= view.bounds.height && scroll.frame.minX >= 0)
+        let card = descendants(view).compactMap { $0 as? NSBox }.first { $0.accessibilityLabel() == "SHAW" }!
+        let scoreboard = descendants(view).compactMap { $0 as? NSTextField }.first { $0.stringValue == title }!
+        let scoreFrame = scoreboard.convert(scoreboard.bounds, to: card)
+        let boxFrame = detail.convert(detail.bounds, to: card)
+        precondition(card.frame.width > 600 && card.frame.height > 90)
+        precondition(scoreFrame.minX > 8 && scoreFrame.maxX <= boxFrame.minX && boxFrame.maxX <= card.bounds.maxX)
         view.reload()
         until { pending.count == 2 }
         view.deactivate()
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
         pending.removeValue(forKey: "Spring Cup")!.resume(returning: [])
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
-        precondition(button(title) == nil)
+        precondition(button("Box score") == nil)
 
         let edit = ScoreFavoriteEditor(favorite: league, page: nil)
         precondition(edit.alert.buttons.last?.title == "Remove Favorite")
@@ -94,6 +104,22 @@ import AppKit
         view.finishEditing(edit, original: reopened.all[0], response: .alertThirdButtonReturn)
         view.finishEditing(teamEditor, original: team, response: .alertThirdButtonReturn)
         precondition(!view.hasFavorites && changes == 5)
-        print("PASS · Empty favorites, add/edit/remove, persistence, type selection, distinct team and league groups, partial failures, box scores, responsive layout and canceled results.")
+        for index in 1...12 {
+            store.save(ScoreFavorite(kind: .team, name: "Club \(index)", link: "https://gamesheetstats.com/seasons/12345/teams/\(index)")!)
+        }
+        let many = FavoriteScoresView(store: store, loadFinals: { _ in [] }, openURL: { _ in }, searchDirectory: { _ in })
+        many.frame.size = NSSize(width: 720, height: 400)
+        many.activate()
+        until { descendants(many).compactMap { $0 as? NSTextField }.filter { $0.stringValue == "No completed games yet." }.count == 12 }
+        many.layoutSubtreeIfNeeded()
+        let scroller = descendants(many).compactMap { $0 as? NSScrollView }.first!
+        let last = descendants(many).compactMap { $0 as? NSBox }.first { $0.accessibilityLabel() == "Club 12" }!
+        let document = scroller.documentView!
+        let lastFrame = last.convert(last.bounds, to: document)
+        precondition(document.frame.height > 2 * scroller.frame.height && !document.visibleRect.intersects(lastFrame))
+        last.scrollToVisible(last.bounds)
+        precondition(document.visibleRect.intersects(lastFrame))
+        many.deactivate()
+        print("PASS · Empty favorites, add/edit/remove, saved teams and leagues, box scores, spacious responsive cards, scrolling and canceled results.")
     }
 }

@@ -13,6 +13,32 @@ function sports(surface) {
   return (surface.sports || '').split(',').map(sport => sport.trim()).filter(Boolean);
 }
 
+// The bundled Mac Guide receives its score shortcuts directly from the app.
+if (location.protocol === 'file:' && window.iceMiceTVEmbeddedGuide === true) {
+  const openTeam = id => window.webkit.messageHandlers.iceMiceTVTeams.postMessage(id);
+  el('add-team').onclick = () => openTeam('add');
+  window.iceMiceTVShowTeams = teams => {
+    const items = teams.map(team => {
+      const item = create('li');
+      const button = create('button');
+      button.type = 'button';
+      button.className = 'team-shortcut';
+      const label = create('span', team.name);
+      if (team.division) label.append(create('small', team.division));
+      const arrow = create('span', '›');
+      arrow.setAttribute('aria-hidden', 'true');
+      button.append(label, arrow);
+      button.setAttribute('aria-label', 'View scores for ' + [team.name, team.division].filter(Boolean).join(', '));
+      button.onclick = () => openTeam(team.id);
+      item.append(button);
+      return item;
+    });
+    el('team-list').replaceChildren(...items);
+    el('empty-teams').hidden = items.length > 0;
+    el('favorite-teams').hidden = false;
+  };
+}
+
 let favorites;
 try {
   const saved = window.iceMiceTVSavedFavorites ?? JSON.parse(localStorage.getItem('icemicetv.favorites') ??

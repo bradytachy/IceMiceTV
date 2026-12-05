@@ -32,6 +32,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private var playbackStore: WKWebsiteDataStore!
     private let world = WKContentWorld.world(name: "IceMiceTV Viewer")
     private let privatePrefs = UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!
+    private lazy var scoreFavorites = ScoreFavorites(defaults: privatePrefs)
     private var surfaces: [Surface] = []
     private var byID: [Int: Surface] = [:]
     private var flow = FeedQueue()
@@ -44,6 +45,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private var checkTimer: Timer?
     private var dashboard: DashboardProcess!
     private static let resource = Bundle.main.resourceURL!
+    private static let guidePage = resource.appendingPathComponent("web/index.html").standardizedFileURL
     private var isFeedCheck = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -89,14 +91,24 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         let script = "window.iceMiceTVEmbeddedGuide = true; window.iceMiceTVSavedFavorites = [\(list)];"
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(self, name: "iceMiceTVFavorites")
+        config.userContentController.add(self, name: "iceMiceTVTeams")
         guide = WKWebView(frame: .zero, configuration: config)
         guide.navigationDelegate = self
         let web = Self.resource.appendingPathComponent("web", isDirectory: true)
-        guide.loadFileURL(web.appendingPathComponent("index.html"), allowingReadAccessTo: web)
+        guide.loadFileURL(Self.guidePage, allowingReadAccessTo: web)
         let tab = NSTabViewItem(identifier: "guide")
         tab.label = "Venue guide"
         tab.view = guide
         tabs.addTabViewItem(tab)
+    }
+
+    private func refreshGuideTeams() {
+        guard guide.url?.standardizedFileURL == Self.guidePage else { return }
+        let teams = scoreFavorites.all.filter { $0.kind == .team }.map {
+            ["id": $0.id, "name": $0.name, "division": $0.division]
+        }
+        guide.callAsyncJavaScript("window.iceMiceTVShowTeams?.(teams)",
+                                  arguments: ["teams": teams], in: nil, in: .page, completionHandler: nil)
     }
 
     private func button(_ title: String, _ action: Selector, _ pane: Int) -> NSButton {
@@ -267,12 +279,14 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         NSApp.mainMenu = main
     }
 
-    private func selectTab(_ index: Int, scoresRink: Int? = nil) {
+    private func selectTab(_ index: Int, scoresRink: Int? = nil, favorite: ScoreFavorite? = nil) {
         if index == 2 {
-            let scores = scoresTab.view as? ScoresView ?? ScoresView(frame: .zero)
+            let scores = scoresTab.view as? ScoresView ?? ScoresView(store: scoreFavorites)
             if scoresTab.view !== scores { scoresTab.view = scores }
             if let scoresRink {
                 scores.openRink(flow.targets.map { id in id.flatMap { byID[$0] } }, pane: scoresRink)
+            } else if let favorite {
+                scores.openFavorite(favorite)
             } else {
                 scores.openHome()
             }
@@ -280,6 +294,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
             (scoresTab.view as? ScoresView)?.deactivate()
         }
         tabs.selectTabViewItem(at: index)
+        if index == 0 { refreshGuideTeams() }
         navigation?.selectedSegment = index
         layoutControls.isHidden = index != 1
     }
@@ -550,6 +565,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === guide { refreshGuideTeams(); return }
         applyPlayerPresentation(to: webView)
         navigated(webView, documentReady: true)
     }
@@ -558,7 +574,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if webView === guide {
-            if url.isFileURL && url.standardizedFileURL == Self.resource.appendingPathComponent("web/index.html").standardizedFileURL {
+            if url.isFileURL && url.standardizedFileURL == Self.guidePage {
                 decisionHandler(.allow); return
             }
             decisionHandler(.cancel)
@@ -627,9 +643,19 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "iceMiceTVFavorites", message.webView === guide, message.frameInfo.isMainFrame,
-           message.frameInfo.request.url?.isFileURL == true, let ids = message.body as? [Int] {
-            privatePrefs.set(Array(Set(ids.filter { $0 > 0 })), forKey: "favorites")
+        if message.webView === guide {
+            guard message.frameInfo.isMainFrame, guide.url?.standardizedFileURL == Self.guidePage,
+                  message.frameInfo.request.url?.standardizedFileURL == Self.guidePage else { return }
+            if message.name == "iceMiceTVFavorites", let ids = message.body as? [Int] {
+                privatePrefs.set(Array(Set(ids.filter { $0 > 0 })), forKey: "favorites")
+            } else if message.name == "iceMiceTVTeams", let id = message.body as? String {
+                if id == "add" {
+                    selectTab(2)
+                    (scoresTab.view as? ScoresView)?.addFavorite()
+                } else if let team = scoreFavorites.all.first(where: { $0.kind == .team && $0.id == id }) {
+                    selectTab(2, favorite: team)
+                }
+            }
             return
         }
         guard message.name == "iceMiceTVMedia", message.frameInfo.isMainFrame,

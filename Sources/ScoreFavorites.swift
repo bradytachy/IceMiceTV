@@ -10,6 +10,7 @@ struct ScoreFavorite: Equatable, Identifiable {
     private let scope: Scope
     private let scopeID: Int
     private let teamID: Int?
+    var hasTeamID: Bool { teamID != nil }
 
     init?(kind: Kind, name: String, link: String, division: String = "") {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)

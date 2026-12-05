@@ -1,20 +1,19 @@
-name: Publish IceMiceTV 1.2.0
+name: Publish IceMiceTV 1.3.0
 on:
   push:
-    branches: [main]
+    branches: [main, release-candidate]
     paths:
       - '.github/workflows/release.yml'
-      - 'downloads/IceMiceTV-1.2.0-macOS.zip'
-      - 'downloads/IceMiceTV-1.2.0-macOS.zip.sha256'
+      - 'downloads/IceMiceTV-1.3.0-macOS.zip'
+      - 'downloads/IceMiceTV-1.3.0-macOS.zip.sha256'
   workflow_dispatch:
 
-concurrency: publish-icemicetv-1.2.0
+concurrency: publish-icemicetv-1.3.0-${{ github.ref }}
 permissions:
   contents: write
 
 jobs:
   check-scores:
-    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 10
     permissions:
@@ -23,15 +22,20 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Verify favorite storage and live GameSheet finals
+      - name: Check team discovery, favorites on both tabs, and live GameSheet results
+        run: ./Tests/run-favorites-checks.sh --live
+      - name: Test refreshing the release catalog from the public directory
+        if: github.ref == 'refs/heads/release-candidate'
         shell: bash
         run: |
           set -euo pipefail
-          sources=(Sources/GameSheetScores.swift Sources/GameSheetFinals.swift Sources/ScoreFavorites.swift)
-          for test in ScoreFavoritesChecks LiveFavoriteScoresChecks; do
-            xcrun swiftc -swift-version 5 "${sources[@]}" "Tests/$test.swift" -o "$RUNNER_TEMP/$test"
-            "$RUNNER_TEMP/$test"
-          done
+          tool="$RUNNER_TEMP/RefreshGameSheetCatalog"
+          sample="$RUNNER_TEMP/teams.json"
+          cp Resources/data/gamesheet-teams.json "$sample"
+          day="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["date"])' "$sample")"
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetTeamCatalog.swift Tools/RefreshGameSheetCatalog.swift -o "$tool"
+          "$tool" --self-test
+          "$tool" "$day" "$sample"
   publish:
     needs: check-scores
     if: github.ref == 'refs/heads/main'
@@ -49,10 +53,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v1.2.0
-          zip=IceMiceTV-1.2.0-macOS.zip
+          tag=v1.3.0
+          zip=IceMiceTV-1.3.0-macOS.zip
           sum="$zip.sha256"
-          sha=302574c121508c214bd83389d3d5473d42b726c49461f3719630fb722d81eb14
+          sha=8cf82a735978b04b86ed2802472ae652de3cdd438aae8ee5349f524428a45f30
           printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
           sha256sum --check "$sum"
           if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
@@ -62,8 +66,8 @@ jobs:
             done
           fi
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.2.0" \
-              --notes "Save favorite teams and leagues to see their recent finals when you open Scores. With no favorites, Scores opens on GameSheet search. Download the ZIP for an Apple Silicon Mac running macOS 12 or later. See the README for installation and setup."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.3.0" \
+              --notes "In Add Favorite, search by team name and division to find a published GameSheet link. For other seasons, browse by league or tournament. Favorite teams are visible in Guide and Scores, and recent finals use the full window width. Download the ZIP for an Apple Silicon Mac running macOS 12 or later. See the README for installation and setup."
           fi
           check="$(mktemp -d)"
           gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"

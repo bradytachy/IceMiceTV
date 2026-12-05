@@ -25,11 +25,12 @@ class Element {
   scrollIntoView() {}
 }
 function all(node) { return [node, ...node.children.flatMap(all)]; }
-function guide({protocol = 'file:', mac = false, catalog = null, saved = []} = {}) {
-  const ids = {}, requests = [], opened = [], writes = [];
+function guide({protocol = 'file:', embedded = false, mac = false, catalog = null, saved = []} = {}) {
+  const ids = {}, requests = [], opened = [], writes = [], teamActions = [];
   const element = id => ids[id] ||= new Element(id);
   const context = vm.createContext({
-    window: {open: (...args) => opened.push(args), iceMiceTVSavedFavorites: saved},
+    window: {open: (...args) => opened.push(args), iceMiceTVSavedFavorites: saved, iceMiceTVEmbeddedGuide: embedded,
+      webkit: {messageHandlers: {iceMiceTVTeams: {postMessage: id => teamActions.push(id)}}}},
     document: {getElementById: element, createElement: tag => new Element(tag)},
     location: {protocol, href: ''},
     Option: class extends Element {
@@ -55,7 +56,7 @@ function guide({protocol = 'file:', mac = false, catalog = null, saved = []} = {
     details.trigger('toggle');
     return all(card);
   }
-  return {context, element, input, expand, requests, opened, writes};
+  return {context, element, input, expand, requests, opened, writes, teamActions};
 }
 
 const venue = (id, name, city, state, country, sport, surface = 'Main') => ({
@@ -104,6 +105,32 @@ assert.equal(element('list').childElementCount, 1);
 all(element('list')).find(node => node.className === 'fav').onclick();
 assert.match(element('count').textContent, /No venues/);
 console.log('PASS · World filters, accent-insensitive search, favorites, paging and lazy surface controls.');
+
+const embedded = guide({embedded: true, catalog: {venues, date: '2026-01-01'}});
+const showTeams = embedded.context.window.iceMiceTVShowTeams;
+showTeams([{id: 'seasons/1/teams/2', name: 'North <A>', division: '10U'},
+           {id: 'seasons/1/teams/3', name: 'South', division: ''}]);
+const teamsList = embedded.element('team-list');
+assert.equal(teamsList.childElementCount, 2);
+const firstTeam = teamsList.children[0].children[0];
+assert.equal(firstTeam.children[0].textContent, 'North <A>');
+assert.equal(firstTeam['aria-label'], 'View scores for North <A>, 10U');
+assert.equal(embedded.element('empty-teams').hidden, true);
+firstTeam.onclick();
+embedded.element('add-team').onclick();
+assert.deepEqual(embedded.teamActions, ['seasons/1/teams/2', 'add']);
+showTeams([{id: 'seasons/1/teams/3', name: 'South Juniors', division: ''}]);
+assert.equal(teamsList.childElementCount, 1);
+assert.equal(teamsList.children[0].children[0]['aria-label'], 'View scores for South Juniors');
+showTeams([]);
+assert.equal(teamsList.childElementCount, 0);
+assert.equal(embedded.element('favorite-teams').hidden, false);
+assert.equal(embedded.element('empty-teams').hidden, false);
+assert.equal(embedded.writes.length, 0);
+assert.equal(embedded.requests.length, 0);
+assert.equal(guide({protocol: 'http:', embedded: true}).context.window.iceMiceTVShowTeams, undefined);
+assert.equal(guide().context.window.iceMiceTVShowTeams, undefined);
+console.log('PASS · Embedded Guide displays named team shortcuts, routes by saved ID, and reflects edits and removals.');
 
 async function actualGuide() {
   const local = guide();
