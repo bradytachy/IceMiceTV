@@ -19,24 +19,21 @@ import WebKit
             if shape["final"] as? Bool == true { break }
         }
         print("Public box score structure:", shape)
-        let fields = try? await page.callAsyncJavaScript("""
-            const urls = [...new Set(performance.getEntriesByType('resource').map(x=>x.name))].filter(s=>{
-                const url = new URL(s);
-                return /(^|\\.)gamesheet(stats\\.com|\\.io)$/.test(url.hostname) && /api|gateway/.test(url.hostname+url.pathname) && /game|box/i.test(url.pathname);
+        let context = try await page.callAsyncJavaScript("""
+            const clean = v=>(v||'').replace(/\\s+/g,' ').trim();
+            const safe = v=>clean(v).replace(/\\b[A-Z][a-z]+\\s+[A-Z][a-z]+\\b/g,'[label]').slice(0,90);
+            return Array.from(document.querySelectorAll('table')).filter(t=>t.getBoundingClientRect().width).map(t=>{
+                let el=t; const ctx=[];
+                for(let n=0; el && n<6;n++,el=el.parentElement){
+                    ctx.push([el.tagName,el.className, Array.from(el.children).slice(0,6).map(x=>[x.tagName,x.className,(x.matches('h1,h2,h3,h4,h5,caption')?clean(x.innerText):x.childElementCount<2?safe(x.innerText):'')]),
+                        el.previousElementSibling?.tagName, safe(el.previousElementSibling?.innerText)]);
+                }
+                return {ctx, heads:Array.from(t.querySelectorAll('th'),x=>clean(x.textContent)).slice(0,20),
+                  row:Array.from(t.tBodies[0]?.rows[0]?.cells||[], c=>({number:/^[\\d:#. -]+$/.test(clean(c.textContent))?clean(c.textContent):'text',title:c.getAttribute('title'),cls:c.className, imgs:Array.from(c.querySelectorAll('img'),i=>i.alt)}))};
             });
-            const outline = (o, depth) => {
-                if (o === null || typeof o !== 'object') return typeof o;
-                if (Array.isArray(o)) return o.length ? [outline(o[0],depth)] : [];
-                if (depth<=0) return Object.keys(o).slice(0,90);
-                return Object.fromEntries(Object.entries(o).filter(([k])=> !/penalt|goalsBy|coach|scoring|referee|official|plays|sponsor|branding/i.test(k)).slice(0,90).map(([k,v])=>[k, outline(v,depth-1)]));
-            };
-            const shapes = [];
-            for (const url of urls.slice(0,10)) {
-                try { const res=await fetch(url); if(res.ok) shapes.push([new URL(url).pathname, outline(await res.json(),4)]); } catch {}
-            }
-            return JSON.stringify(shapes);
-            """, arguments: [:], in: nil, contentWorld: .defaultClient)
-        print("Public JSON schema:", fields as? String ?? "")
+            """, arguments: [:], in:nil, contentWorld:.defaultClient)
+        let bytes = try JSONSerialization.data(withJSONObject: context)
+        print("Public table markup:", String(decoding:bytes,as:UTF8.self))
         guard shape["final"] as? Bool == true else { exit(1) }
     }
 }
