@@ -12,16 +12,25 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Verify an anonymous team directory against published results
+      - name: Verify public team lookup from a fresh catalog
         run: |
-          python3 -B Tests/DiscoveryProof/SeasonIndex.py --team SHAW --output "$RUNNER_TEMP/team-lookup.json"
-          python3 - "$RUNNER_TEMP/team-lookup.json" <<'PY'
-          from pathlib import Path
-          import sys, json
-          data = json.loads(Path(sys.argv[1]).read_text())
-          found = {(e['id'], t['id'], t['name'], t['division']) for e in data['events'] for t in e['teams']}
-          expected = {(17096,604602,'SHAW','Pee Wee'), (16881,602127,'SHAW','Squirt B-WI, B2-MN'), (16881,602129,'Waterloo Black','Squirt B-WI, B2-MN')}
-          for team in sorted(expected):
-              print('PASS' if team in found else 'MISS', team)
-          assert expected <= found
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Tests/DiscoveryProof/TeamCatalogProof.swift -o "$RUNNER_TEMP/catalog"
+          "$RUNNER_TEMP/catalog" --self-test
+          "$RUNNER_TEMP/catalog" 2026-12-05 "$RUNNER_TEMP/teams.json" --verify
+          "$RUNNER_TEMP/catalog" 2026-12-05 "$RUNNER_TEMP/teams.json" --verify --read
+      - name: Preserve the verified public team-name fixture
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-team-catalog
+          path: ${{ runner.temp }}/teams.json
+          retention-days: 5
+      - name: Record the verified compact fixture for offline macOS checks
+        run: |
+          python3 - "$RUNNER_TEMP/teams.json" <<'PY'
+          import base64, gzip, hashlib, pathlib, sys
+          payload = pathlib.Path(sys.argv[1]).read_bytes()
+          print('CATALOG-SHA', hashlib.sha256(payload).hexdigest())
+          encoded = base64.b64encode(gzip.compress(payload)).decode()
+          for i in range(0,len(encoded),3000):
+              print('CATALOG-PART',i,encoded[i:i+3000])
           PY
