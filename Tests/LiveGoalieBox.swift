@@ -19,6 +19,24 @@ import WebKit
             if shape["final"] as? Bool == true { break }
         }
         print("Public box score structure:", shape)
+        let fields = try? await page.callAsyncJavaScript("""
+            const urls = [...new Set(performance.getEntriesByType('resource').map(x=>x.name))].filter(s=>{
+                const url = new URL(s);
+                return /(^|\\.)gamesheet(stats\\.com|\\.io)$/.test(url.hostname) && /api|gateway/.test(url.hostname+url.pathname) && /game|box/i.test(url.pathname);
+            });
+            const outline = (o, depth) => {
+                if (o === null || typeof o !== 'object') return typeof o;
+                if (Array.isArray(o)) return o.length ? [outline(o[0],depth)] : [];
+                if (depth<=0) return Object.keys(o).slice(0,90);
+                return Object.fromEntries(Object.entries(o).filter(([k])=> !/penalt|goalsBy|coach|scoring|referee|official|plays|sponsor|branding/i.test(k)).slice(0,90).map(([k,v])=>[k, outline(v,depth-1)]));
+            };
+            const shapes = [];
+            for (const url of urls.slice(0,10)) {
+                try { const res=await fetch(url); if(res.ok) shapes.push([new URL(url).pathname, outline(await res.json(),4)]); } catch {}
+            }
+            return JSON.stringify(shapes);
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        print("Public JSON schema:", fields as? String ?? "")
         guard shape["final"] as? Bool == true else { exit(1) }
     }
 }

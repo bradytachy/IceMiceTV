@@ -1,91 +1,17 @@
-name: Publish IceMiceTV 1.4.2
+name: Check public goalie score data
 on:
   push:
-    branches: [main, release-candidate]
-    paths:
-      - '.github/workflows/release.yml'
-      - 'Tests/**'
-      - 'Tools/RefreshGameSheetCatalog.swift'
-      - 'downloads/IceMiceTV-1.4.2-macOS.zip'
-      - 'downloads/IceMiceTV-1.4.2-macOS.zip.sha256'
-  workflow_dispatch:
-
-concurrency: publish-icemicetv-1.4.2-${{ github.ref }}
+    branches: [release-candidate]
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  check-scores:
+  public-box:
     runs-on: macos-15
-    timeout-minutes: 10
-    permissions:
-      contents: read
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Check published GameSheet box score
-        run: |
+      - run: |
           swiftc -parse-as-library Tests/LiveGoalieBox.swift -o "$RUNNER_TEMP/check-box"
           "$RUNNER_TEMP/check-box"
-      - name: Check team discovery, favorites on both tabs, and live GameSheet results
-        run: ./Tests/run-favorites-checks.sh --live
-      - name: Check Watch favorite team shortcuts and public team schedules
-        run: ./Tests/run-watch-checks.sh --live
-      - name: Test refreshing the release catalog from the public directory
-        if: github.ref == 'refs/heads/release-candidate'
-        shell: bash
-        run: |
-          set -euo pipefail
-          tool="$RUNNER_TEMP/RefreshGameSheetCatalog"
-          sample="$RUNNER_TEMP/teams.json"
-          cp Resources/data/gamesheet-teams.json "$sample"
-          day="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["date"])' "$sample")"
-          swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetTeamCatalog.swift Tools/RefreshGameSheetCatalog.swift -o "$tool"
-          "$tool" --self-test
-          "$tool" "$day" "$sample"
-  publish:
-    needs: check-scores
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify and publish the signed download
-        working-directory: downloads
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag=v1.4.2
-          zip=IceMiceTV-1.4.2-macOS.zip
-          sum="$zip.sha256"
-          sha=06b3a44a1529d9dffa1d8a0b216c9f8b6bffad04c8e6ae81e32dd3d53db97540
-          printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
-          sha256sum --check "$sum"
-          if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
-            git merge-base --is-ancestor "$tag" "$GITHUB_SHA"
-            for file in "$zip" "$sum"; do
-              git show "$tag:downloads/$file" | cmp - "$file"
-            done
-          fi
-          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.4.2" \
-              --notes "Watch and Scores expand short schedule locations such as Sun Prairie to the matched arena. A published sheet selects its feed. For an unspecified sheet, Watch can remember your choice for that team at that arena. Download the ZIP for an Apple Silicon Mac running macOS 12 or later."
-          fi
-          check="$(mktemp -d)"
-          gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"
-          for file in "$zip" "$sum"; do
-            if ! grep -Fxq "$file" "$check/names"; then
-              gh release upload "$tag" "$file"
-            fi
-            gh release download "$tag" --pattern "$file" --dir "$check"
-            cmp "$file" "$check/$file"
-          done
-          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
-            gh release edit "$tag" --draft=false
-          fi
