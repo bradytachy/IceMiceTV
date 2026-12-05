@@ -113,8 +113,19 @@ enum WatchSchedules {
 
     static func games(_ favorite: ScoreFavorite, _ now: Date, gameSheet: @escaping Fetch,
                       club: @escaping Fetch) async throws -> [ScheduledTeamGame] {
-        guard favorite.clubScheduleURL != nil else { return try await gameSheet(favorite, now) }
-        async let primary = result { try await gameSheet(favorite, now) }
+        @Sendable func registeredGames() async throws -> [ScheduledTeamGame] {
+            var games: [ScheduledTeamGame] = [], lastError: Error?
+            for source in favorite.sources {
+                try Task.checkCancellation()
+                do { games = reconcile(games, try await gameSheet(source, now)) }
+                catch { lastError = error }
+            }
+            try Task.checkCancellation()
+            if GameSheetTeamSchedule.next(in: games, now: now) == nil, let lastError { throw lastError }
+            return games
+        }
+        guard favorite.clubScheduleURL != nil else { return try await registeredGames() }
+        async let primary = result { try await registeredGames() }
         async let secondary = result { try await club(favorite, now) }
         let sources = await (primary, secondary)
         try Task.checkCancellation()
@@ -177,6 +188,32 @@ enum WatchSchedules {
                                             sourceURL: game.sourceURL ?? club.sourceURL))
         }
         return games + remaining
+    }
+
+    static func registrationEvidenceGames(_ team: ScoreFavorite) async throws -> [ScheduledTeamGame] {
+        async let scheduled = try? GameSheetTeamSchedule.games(for: team)
+        async let completed = try? team.recent()
+        let (games, finals) = await (scheduled, completed)
+        guard games != nil || finals != nil else { throw GameSheetFinals.ReadError.unavailable }
+        var result = games ?? []
+        var known = Set(result.compactMap(\.sourceURL))
+        for row in finals ?? [] {
+            guard let home = row.favoriteHome, let date = row.playedAt, let url = URL(string: row.url),
+                  known.insert(url).inserted else { continue }
+            result.append(ScheduledTeamGame(id: row.url, opponent: home ? row.away : row.home, startsAt: date,
+                          location: "", address: nil, status: .final, sourceURL: url))
+        }
+        return result
+    }
+
+    static func evidence(_ tournament: [ScheduledTeamGame], _ club: [ScheduledTeamGame]) -> [ScheduledTeamGame] {
+        tournament.filter { game in
+            guard let time = game.startsAt else { return false }
+            return club.contains { other in
+                guard let clubTime = other.startsAt, abs(time.timeIntervalSince(clubTime)) <= 300 else { return false }
+                return !teamKeys(game.opponent).isDisjoint(with: teamKeys(other.opponent))
+            }
+        }
     }
 
     private static func teamKeys(_ name: String) -> Set<String> {

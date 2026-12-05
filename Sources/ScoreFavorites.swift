@@ -2,6 +2,29 @@ import Foundation
 
 struct ScoreFavorite: Equatable, Identifiable {
     enum Kind: String { case team, league }
+    struct Registration: Codable, Equatable {
+        let season: Int, team: Int
+        let title: String
+        var id: String { "seasons/\(season)/teams/\(team)" }
+        var url: URL { URL(string: "https://gamesheetstats.com/\(id)/preview")! }
+        init?(url: URL, title: String) {
+            guard let clean = GameSheetScores.destination(for: url) else { return nil }
+            let path = clean.pathComponents
+            guard path.count >= 5, path[1] == "seasons", path[3] == "teams", !title.isEmpty,
+                  let season = Int(path[2]), season > 0, let team = Int(path[4]), team > 0 else { return nil }
+            self.season = season
+            self.team = team
+            self.title = String(title.prefix(240))
+        }
+        var valid: Bool { season > 0 && team > 0 && !title.isEmpty && title.count <= 240 }
+    }
+    var additional: [Registration] = []
+    var sourceIDs: Set<String> { Set([id] + additional.map(\.id)) }
+    var sources: [ScoreFavorite] {
+        var primary = self
+        primary.additional = []
+        return [primary] + additional.compactMap { ScoreFavorite(kind: .team, name: name, link: $0.url.absoluteString, division: division) }
+    }
     private enum Scope: String { case seasons, leagues }
 
     let kind: Kind
@@ -93,11 +116,34 @@ struct ScoreFavorite: Equatable, Identifiable {
         return page.url!
     }
 
+    private struct FinalIdentity: Hashable { let time: Date, opponent: String, scored: Int, allowed: Int }
+
     func recent() async throws -> [GameSheetFinals.Row] {
         try await recent(fetch: GameSheetFinals.publicData)
     }
 
     func recent(fetch: (URL) async throws -> Data) async throws -> [GameSheetFinals.Row] {
+        if !additional.isEmpty {
+            var rows: [GameSheetFinals.Row] = [], lastError: Error?
+            for registration in sources {
+                try Task.checkCancellation()
+                do { rows += try await registration.recent(fetch: fetch) }
+                catch { lastError = error }
+            }
+            try Task.checkCancellation()
+            if rows.isEmpty, let lastError { throw lastError }
+            if lastError != nil { for i in rows.indices { rows[i].partialHistory = true } }
+            var urls = Set<String>(), fixtures = Set<FinalIdentity>()
+            return Array(rows.sorted {
+                if $0.playedAt == $1.playedAt { return $0.url < $1.url }
+                return ($0.playedAt ?? .distantPast) > ($1.playedAt ?? .distantPast)
+            }.filter { row in
+                guard urls.insert(row.url).inserted else { return false }
+                guard let time = row.playedAt, let home = row.favoriteHome else { return true }
+                return fixtures.insert(FinalIdentity(time: time, opponent: GameSheetFinals.nameKey(home ? row.away : row.home),
+                    scored: home ? row.homeScore : row.awayScore, allowed: home ? row.awayScore : row.homeScore)).inserted
+            }.prefix(3))
+        }
         let team = kind == .team ? name : nil
         if scope == .seasons {
             return try await GameSheetFinals.read(season: scopeID, name: team, division: division, teamID: teamID, fetch: fetch)
@@ -174,14 +220,20 @@ struct ScoreFavorites {
                 ScoreFavorite(kind: kind, name: name, link: link, division: level,
                               clubScheduleLink: item["clubSchedule"] ?? "", clubTimeZone: zone)
             }
-            guard let favorite = linked ?? ScoreFavorite(kind: kind, name: name, link: link, division: level),
+            guard var favorite = linked ?? ScoreFavorite(kind: kind, name: name, link: link, division: level),
                   ids.insert(favorite.id).inserted else { return nil }
+            if kind == .team, let raw = item["registrations"]?.data(using: .utf8),
+               let entries = try? JSONDecoder().decode([ScoreFavorite.Registration].self, from: raw) {
+                var known: Set<String> = [favorite.id]
+                favorite.additional = entries.filter { $0.valid && known.insert($0.id).inserted }
+            }
             return favorite
         }
     }
 
     func save(_ favorite: ScoreFavorite, replacing oldID: String? = nil) {
         var items = all
+        guard !items.contains(where: { $0.id != oldID && $0.id != favorite.id && !$0.sourceIDs.isDisjoint(with: favorite.sourceIDs) }) else { return }
         let index = items.prefix { $0.id != (oldID ?? favorite.id) }.filter { $0.id != favorite.id }.count
         items.removeAll { $0.id == oldID || $0.id == favorite.id }
         items.insert(favorite, at: min(index, items.count))
@@ -194,6 +246,9 @@ struct ScoreFavorites {
         defaults.set(items.map { favorite in
             var item = ["kind": favorite.kind.rawValue, "name": favorite.name, "division": favorite.division,
                         "link": favorite.gamesURL.absoluteString]
+            if !favorite.additional.isEmpty, let data = try? JSONEncoder().encode(favorite.additional) {
+                item["registrations"] = String(decoding: data, as: UTF8.self)
+            }
             item["clubSchedule"] = favorite.clubScheduleURL?.absoluteString
             item["clubTimeZone"] = favorite.clubTimeZone?.identifier
             return item

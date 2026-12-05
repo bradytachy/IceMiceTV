@@ -8,12 +8,14 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
         let url: URL
         let name: String
         let division: String
+        var competitionName: String = ""
     }
     private struct Suggestion {
         let team: Choice
         let competition: String
     }
 
+    var acceptsDivision: ((Choice) -> Bool)?
     private let kind: ScoreFavorite.Kind
     let panel: NSPanel
     private let completion: (Choice?) -> Void
@@ -317,6 +319,7 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
                 guard !Task.isCancelled, let self else { return }
                 self.matches = found.compactMap { item in
                     guard Self.season(item.url) == season, let team = Self.team(url: item.url, name: item.name, division: item.division) else { return nil }
+                    guard self.acceptsDivision?(team) != false else { return nil }
                     return Suggestion(team: team, competition: competition.name)
                 }
                 self.results.reloadData()
@@ -337,6 +340,7 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
         }
         matches = catalog.matches(text).compactMap { item in
             guard let team = Self.team(url: item.url, name: item.name, division: item.division) else { return nil }
+            guard acceptsDivision?(team) != false else { return nil }
             return Suggestion(team: team, competition: item.competition)
         }
         results.reloadData()
@@ -365,6 +369,7 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
         let row = results.selectedRow
         let item = matches.indices.contains(row) ? matches[row] : nil
         choice = item?.team
+        if acceptsDivision != nil { choice?.competitionName = item?.competition ?? "" }
         use.isEnabled = choice != nil
     }
 

@@ -1,4 +1,4 @@
-name: Publish IceMiceTV 1.4.2
+name: Publish IceMiceTV 1.5.0
 on:
   push:
     branches: [main, release-candidate]
@@ -6,24 +6,29 @@ on:
       - '.github/workflows/release.yml'
       - 'Tests/**'
       - 'Tools/RefreshGameSheetCatalog.swift'
-      - 'downloads/IceMiceTV-1.4.2-macOS.zip'
-      - 'downloads/IceMiceTV-1.4.2-macOS.zip.sha256'
+      - 'Sources/**'
+      - 'Resources/web/**'
+      - 'Info.plist'
   workflow_dispatch:
 
-concurrency: publish-icemicetv-1.4.2-${{ github.ref }}
+concurrency: publish-icemicetv-1.5.0-${{ github.ref }}
 permissions:
   contents: write
 
 jobs:
   check-scores:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 18
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check published GameSheet box score
+        run: |
+          swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetGoalies.swift Tests/LiveGoalieBox.swift -o "$RUNNER_TEMP/check-box"
+          "$RUNNER_TEMP/check-box"
       - name: Check team discovery, favorites on both tabs, and live GameSheet results
         run: ./Tests/run-favorites-checks.sh --live
       - name: Check Watch favorite team shortcuts and public team schedules
@@ -40,6 +45,16 @@ jobs:
           swiftc -swift-version 5 Sources/GameSheetFinals.swift Sources/GameSheetTeamCatalog.swift Tools/RefreshGameSheetCatalog.swift -o "$tool"
           "$tool" --self-test
           "$tool" "$day" "$sample"
+      - name: Package the tested Apple Silicon app
+        run: |
+          ./package.sh dist
+          cd dist
+          shasum -a 256 IceMiceTV-1.5.0-macOS.zip > IceMiceTV-1.5.0-macOS.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-mac-app
+          path: dist/IceMiceTV-1.5.0-macOS.zip*
+          if-no-files-found: error
   publish:
     needs: check-scores
     if: github.ref == 'refs/heads/main'
@@ -48,40 +63,26 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify and publish the signed download
-        working-directory: downloads
+          name: signed-mac-app
+      - name: Verify and publish the tested package
         shell: bash
         run: |
           set -euo pipefail
-          tag=v1.4.2
-          zip=IceMiceTV-1.4.2-macOS.zip
-          sum="$zip.sha256"
-          sha=06b3a44a1529d9dffa1d8a0b216c9f8b6bffad04c8e6ae81e32dd3d53db97540
-          printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
-          sha256sum --check "$sum"
-          if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
-            git merge-base --is-ancestor "$tag" "$GITHUB_SHA"
-            for file in "$zip" "$sum"; do
-              git show "$tag:downloads/$file" | cmp - "$file"
-            done
+          zip=IceMiceTV-1.5.0-macOS.zip
+          tag=v1.5.0
+          sha256sum --check "$zip.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.5.0" \
+              --notes "Link multiple tournament registrations to one favorite and see published goaltending and shot statistics beside recent finals. For Apple Silicon Macs running macOS 12 or later."
           fi
-          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.4.2" \
-              --notes "Watch and Scores expand short schedule locations such as Sun Prairie to the matched arena. A published sheet selects its feed. For an unspecified sheet, Watch can remember your choice for that team at that arena. Download the ZIP for an Apple Silicon Mac running macOS 12 or later."
-          fi
-          check="$(mktemp -d)"
-          gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"
-          for file in "$zip" "$sum"; do
-            if ! grep -Fxq "$file" "$check/names"; then
-              gh release upload "$tag" "$file"
-            fi
-            gh release download "$tag" --pattern "$file" --dir "$check"
-            cmp "$file" "$check/$file"
-          done
           if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
             gh release edit "$tag" --draft=false
           fi
+          mkdir verify
+          gh release download "$tag" --dir verify
+          ( cd verify && sha256sum --check "$zip.sha256" )

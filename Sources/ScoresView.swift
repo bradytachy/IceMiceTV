@@ -7,7 +7,7 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     private var browser: WKWebView?
     private let content = NSView()
     private let toolbar = NSStackView()
-    private lazy var rinkScores = RinkScoresView { [weak self] url in self?.load(url) }
+    private lazy var rinkScores = RinkScoresView(goalieLines: GameSheetGoalies.lines) { [weak self] url in self?.load(url) }
     private lazy var rinkWidth = rinkScores.widthAnchor.constraint(equalTo: widthAnchor)
     private let store: ScoreFavorites
     private let scheduledRinks: ScheduledRinkResolver?
@@ -114,6 +114,11 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     }
 
     func openFavorite(_ favorite: ScoreFavorite) {
+        if !favorite.additional.isEmpty {
+            openHome()
+            favorites.reveal(favorite)
+            return
+        }
         deactivate()
         landing = .favorites
         load(favorite.gamesURL)

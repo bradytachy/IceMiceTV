@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.4.2 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.4.2/IceMiceTV-1.4.2-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.4.2-macOS.zip.sha256) · [Source code for 1.4.2](https://github.com/bradytachy/IceMiceTV/tree/v1.4.2)
+**[Download IceMiceTV 1.5.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.5.0/IceMiceTV-1.5.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](https://github.com/bradytachy/IceMiceTV/releases/download/v1.5.0/IceMiceTV-1.5.0-macOS.zip.sha256) · [Source code for 1.5.0](https://github.com/bradytachy/IceMiceTV/tree/v1.5.0)
 
 ## Fullscreen layouts
 
@@ -60,6 +60,10 @@ Open **Scores** to see each favorite team’s next published matchup, game time 
 To follow a team by name, choose **Add Favorite… → Team → Find My Team…**. Type the club name. Add a division such as `Peewee A` or `Squirt B` to narrow the list. Compare the team, division and competition, select the matching row, then choose **Use This Team → Add Favorite**. You can change its display name before saving.
 
 The name finder includes teams from recent published tournament schedules. Its bundled directory works offline. IceMiceTV checks for an updated directory up to once a day when you open the finder online. If your team is missing, click **Choose Competition…**, open its league or tournament, and search within that season. You can also paste a known GameSheet link. For regular-season results, save the registration in your league’s season. A tournament favorite shows games for that tournament. [Browse GameSheet](https://www.gamesheetinc.com/stats)
+
+For a club team that enters multiple tournaments, save the team once. On its Scores card choose **Competitions… → Link competition…** and find the new registration. Check the division and the suggested opponent/start-time matches from your public Crossbar schedule, then select **Link registration**. You can confirm a registration manually when the schedule is incomplete. **Competitions…** also opens and unlinks individual registrations. Recent finals and the next matchup use your confirmed registrations.
+
+Beside each recent final, Scores shows published shots for and against, the breakdown by period, and the team's saves and save percentage when the shot count and final support that calculation. Goalie rows show the public name or jersey, decision, minutes and on/off times when available. Individual shots faced, goals against, saves and save percentage appear when the box score supplies the individual figures. Each goalie gets a separate line in a shared-net game. Some scorekeepers only publish team totals or omit shots entirely.
 
 Saved teams appear at the top of the Mac’s **Guide** and on the **Scores** tab. Open a team from the Guide to see its GameSheet results. In Scores, select a completed game to open its box score, or use **Edit…** to change or remove a favorite. Removing the last favorite returns Scores to search.
 

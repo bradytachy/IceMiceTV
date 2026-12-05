@@ -257,6 +257,24 @@ enum CatalogMatch {
         }
     }
 
+    static func clubQuery(_ name: String) -> String {
+        Query(name)?.words.joined(separator: " ") ?? name
+    }
+
+    static func divisionConflicts(favorite: String, candidate: String, division: String) -> Bool {
+        let ours = tokens(favorite), theirs = tokens(candidate + " " + division)
+        let wanted = Set(ours.filter(isAge)), offered = Set(theirs.filter(isAge))
+        if !wanted.isEmpty && !offered.isEmpty && wanted.isDisjoint(with: offered) { return true }
+        for age in wanted {
+            let expected = grades(for: age, in: ours)
+            var found = grades(for: age, in: theirs)
+            let divisionWords = tokens(division)
+            if found.isEmpty, divisionWords.count == 1, let tier = grade(divisionWords[0]) { found.insert(tier) }
+            if !expected.isEmpty && !found.isEmpty && expected.isDisjoint(with: found) { return true }
+        }
+        return false
+    }
+
     static func score(query: String, name: String, division: String, competition: String) -> Int? {
         Query(query)?.score(name: name, division: division, competition: competition)
     }

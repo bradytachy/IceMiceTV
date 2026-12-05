@@ -15,7 +15,7 @@ picker=(Sources/RinkChooser.swift Sources/WatchTeamShortcuts.swift)
 resolver=(Sources/ScheduledRinkResolver.swift)
 providers=("${club[@]}" Sources/RinkChooser.swift "${resolver[@]}" Sources/WatchScheduleLookup.swift)
 editor=("${providers[@]}" Sources/GameSheetTeamSearch.swift Sources/GameSheetTeamCatalog.swift
-        Sources/GameSheetFavoriteFinder.swift Sources/FavoriteScoresView.swift)
+        Sources/GameSheetFavoriteFinder.swift Sources/GameSheetGoalies.swift Sources/FavoriteScoresView.swift)
 build_check() {
   local test="$1"
   shift
