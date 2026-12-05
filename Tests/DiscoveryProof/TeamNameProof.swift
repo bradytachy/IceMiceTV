@@ -60,7 +60,20 @@ private struct Options {
 
     let input = "Array.from(document.querySelectorAll('input')).find(e => /league|tournament/i.test(e.placeholder) && e.getClientRects().length)"
     func js(_ body: String, _ args: [String: Any] = [:]) async throws -> Any? {
-        try await web.callAsyncJavaScript(body, arguments: args, in: nil, contentWorld: .page)
+        try await withCheckedThrowingContinuation { continuation in
+            var done = false
+            func reply(_ result: Swift.Result<Any?, Error>) {
+                guard !done else { return }
+                done = true
+                continuation.resume(with: result)
+            }
+            web.callAsyncJavaScript(body, arguments: args, in: nil, in: .page) { result in
+                reply(result.map { Optional($0) })
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                reply(.failure(Failure("WebKit did not return a directory snapshot.")))
+            }
+        }
     }
     func load() async throws {
         web.load(URLRequest(url: URL(string: "https://www.gamesheetinc.com/stats")!, timeoutInterval: 15))
@@ -184,7 +197,9 @@ private func matches(_ events: [Event], team: String) async -> ([Result], Int) {
         candidates = Array((candidates.filter { $0.title.contains(year) } + candidates.filter { !$0.title.contains(year) }).prefix(maxEvents))
         print("Checking \(candidates.count) distinct competition(s) from directory links (maximum \(maxEvents)).")
         guard !candidates.isEmpty else { throw Failure("No public season links discovered; team-only proof did not pass.") }
-        for (idx, query) in (options.verify ? [options.team,"Waterloo"] : [options.team]).enumerated() {
+        let testNames: [String] = options.verify ? [options.team, "Waterloo"] : [options.team]
+        for idx in testNames.indices {
+            let query = testNames[idx]
             let (found, errors) = await matches(candidates, team: query)
             for row in found {
                 print("\(row.match.name) | \(row.match.division) | \(row.event.title) | \(row.match.url.absoluteString)")
@@ -206,6 +221,10 @@ private func matches(_ events: [Event], team: String) async -> ([Result], Int) {
     }
     @MainActor static func main() {
         setbuf(stdout, nil)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 250) {
+            fputs("FAIL · Timed out checking the public directory and matching scores.\n", stderr)
+            exit(EXIT_FAILURE)
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Task { @MainActor in
