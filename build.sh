@@ -28,7 +28,7 @@ shutil.copyfile(source / "LICENSE", res / "LICENSE")
 runtime_files = (
     "IceMiceTV.icns", "dashboard.py", "gamesheet.js", "player.js", "surfaces.json", "update.py",
     "data/catalog.js",
-    "web/app.js", "web/index.html", "web/mascot.png", "web/style.css",
+    "web/app.js", "web/index.html", "web/mascot.png", "web/scores-results.js", "web/style.css",
 )
 for name in runtime_files:
     target = res / name

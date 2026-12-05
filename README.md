@@ -2,9 +2,9 @@
 
 # IceMiceTV by BR4DY
 
-Watch two LiveBarn games in one fullscreen window on your Mac. Search the worldwide venue guide, send a playing surface to either side, and open GameSheet on the video when the venue provides it.
+Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.0.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/raw/refs/heads/main/downloads/IceMiceTV-1.0.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.0.0-macOS.zip.sha256) · [Source code for 1.0.0](https://github.com/bradytachy/IceMiceTV/tree/v1.0.0)
+**[Download IceMiceTV 1.1.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.1.0/IceMiceTV-1.1.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.1.0-macOS.zip.sha256) · [Source code for 1.1.0](https://github.com/bradytachy/IceMiceTV/tree/v1.1.0)
 
 ## Fullscreen layouts
 
@@ -16,7 +16,7 @@ Watch hockey and basketball at the same time. Select a thumbnail to see the full
 
 ## Before you start
 
-You need an Apple Silicon Mac (M-series), macOS 12 or later, internet for streaming, and your own LiveBarn subscription. To check your Mac, open ** → About This Mac** and look for **Chip**.
+You need an Apple Silicon Mac (M-series), macOS 12 or later, and an internet connection. Streaming requires your own LiveBarn subscription. Anyone can browse published GameSheet scores without signing in. To check your Mac, open ** → About This Mac** and look for **Chip**.
 
 For two simultaneous games, plan on using both viewing slots on **LiveBarn Premium**. Basic allows one device. Each IceMiceTV pane opens an official LiveBarn player. LiveBarn can ask the second pane to sign in or end a session when another tab or device starts watching. [Compare plans](https://www.livebarn.com/pricing) · [LiveBarn viewing FAQ](https://www.livebarn.com/faqs)
 
@@ -25,6 +25,8 @@ For two simultaneous games, plan on using both viewing slots on **LiveBarn Premi
 1. Download the Mac ZIP above and double-click it in Finder. Open the extracted **IceMiceTV** folder.
 2. **First installation:** drag **IceMiceTV.app** into **Applications**, then double-click it. The native guide and players work without Terminal or a separate Python installation.
 3. **Upgrading from a 0.x build:** quit IceMiceTV and double-click **Install-IceMiceTV.command** in the extracted folder. It installs in your home Applications folder and cleans up recognized legacy account files and player data. This installer uses Apple’s Command Line Tools. If macOS prompts for them, finish the installation and run the installer again.
+
+If you already have version 1.0.0, quit IceMiceTV, then drag the new app onto your existing copy in Finder and choose **Replace**.
 
 This community build is ad hoc signed and has no Apple notarization. If macOS blocks opening it, make sure the download came from this repository and follow Apple’s instructions for approving that individual app. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
@@ -43,9 +45,17 @@ This community build is ad hoc signed and has no Apple notarization. If macOS bl
 | Put both games on a TV | Connect the Mac to the TV with HDMI, move the window onto that display, and enter fullscreen. |
 | Get back to a venue | Click **☆ Save** in Guide, then use the **Favorites** filter. |
 
+## Find a final score
+
+Open **Scores → Sun Prairie** for the Squirt A and PeeWee A Groundhog Games on December 5–6, 2026. Select a completed game to see the box score and any period totals or shots published by the scorekeeper. For another tournament, use **Find a League** or **Open Link…** to paste a public GameSheet link. You can return to **Watch** with both feeds still selected. [Browse GameSheet](https://www.gamesheetinc.com/stats)
+
+To follow a team at a particular rink, click **Finals** in that player's header. **Recent finals** shows up to three results for the linked team, including away games. Use **Rink A** or **Rink B** in Scores to switch between them. Both Sun Prairie Ice Arena surfaces start with Sun Prairie’s Groundhog Games results. Milwaukee’s Wilson Park Ice Arena starts with SHAW Pee Wee in that tournament.
+
+For any other surface, choose **Link Team…**, enter the name as it appears on GameSheet, and paste the season or tournament link. Add the division if two teams use the same name. Use **Change Team…** when your team changes seasons or a different team takes the ice. **Team Games** opens the team's results on GameSheet. The browser dashboard also has shortcuts for game scores and the Sun Prairie tournament.
+
 ## Venue coverage
 
-Version 1.0.0 includes all **2,382 venues and 4,663 surfaces** from the December 5, 2026 catalog snapshot across the United States, Canada, Sweden, Mexico, Israel, and China. The guide includes inactive and upcoming listings, so a listed surface may have no live video. LiveBarn controls availability, blackouts and venue access codes. [Check a venue on LiveBarn](https://www.livebarn.com/venue-search)
+The guide includes all **2,382 venues and 4,663 surfaces** from the December 5, 2026 catalog snapshot across the United States, Canada, Sweden, Mexico, Israel, and China. The guide includes inactive and upcoming listings, so a listed surface may have no live video. LiveBarn controls availability, blackouts and venue access codes. [Check a venue on LiveBarn](https://www.livebarn.com/venue-search)
 
 ## If a stream doesn’t start
 
@@ -56,13 +66,15 @@ Version 1.0.0 includes all **2,382 venues and 4,663 surfaces** from the December
 
 ## Privacy
 
-Sign in directly with LiveBarn in the app. Both panes share a temporary WebKit session that ends when you quit. IceMiceTV does not read, autofill, save or ship an email address or password. Favorites and the layout choice are stored locally. The optional dashboard shares venue data and controls for selecting a feed. Video and sign-in stay in the Mac’s player.
+Sign in directly with LiveBarn in the app. Both panes share a temporary WebKit session that ends when you quit. IceMiceTV does not read, autofill, save or ship an email address or password. Favorites, the layout choice and rink-to-team selections are stored on your Mac. Scores uses a separate temporary session to request public results from GameSheet. The optional dashboard shares venue data and controls for selecting a feed. Video and sign-in stay in the Mac’s player.
 
 ## Build or refresh the catalog
 
 On an Apple Silicon Mac, install Apple’s Command Line Tools with `xcode-select --install`. From a checkout of this repository, run `./build.sh` and open `build/IceMiceTV.app`. To create the downloadable ZIP, run `./package.sh`. It writes the signed release to `dist/`.
 
 A normal build uses the included catalog. To refresh the snapshot from LiveBarn, run `python3 catalog.py` and rebuild. Updates use the venue directory and do not require a subscriber login.
+
+To check the scores feature from a checkout, run `./Tests/run-score-smoke.sh --fixture` for the four sample tournament results, then `./Tests/run-score-smoke.sh` to check the public GameSheet service from your Mac.
 
 IceMiceTV is an independent community viewer. LiveBarn provides the players, account service and streams. GameSheet supplies game details on supported feeds. The project drew inspiration from [LivebarnScrape](https://github.com/kineticman/LivebarnScrape).
 

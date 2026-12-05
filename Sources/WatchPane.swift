@@ -9,11 +9,15 @@ final class WatchPane: NSView {
     private let signIn = NSButton()
     private let message = NSTextField(wrappingLabelWithString: "")
     private let notice = NSTextField(wrappingLabelWithString: "")
+    private let gameSheet: NSButton
+    private let finals: NSButton
     private var dismissNotice: DispatchWorkItem?
     private var stripHeight: NSLayoutConstraint!
 
     init(rink: String, player: WKWebView, picker: NSControl, status: NSTextField,
-         play: NSButton, mute: NSButton, retry: NSButton, gameSheet: NSButton) {
+         play: NSButton, mute: NSButton, retry: NSButton, gameSheet: NSButton, finals: NSButton) {
+        self.gameSheet = gameSheet
+        self.finals = finals
         super.init(frame: .zero)
         let title = NSTextField(labelWithString: rink)
         title.font = .boldSystemFont(ofSize: 13)
@@ -29,8 +33,8 @@ final class WatchPane: NSView {
         mute.setAccessibilityLabel("Mute \(rink)")
         retry.setAccessibilityLabel("Retry \(rink)")
         picker.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let top = NSStackView(views: [title, status, gameSheet])
-        top.spacing = 10
+        let top = NSStackView(views: [title, status, gameSheet, finals])
+        top.spacing = 6
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let controls = NSStackView(views: [picker, play, mute, retry])
         controls.spacing = 6
@@ -83,9 +87,15 @@ final class WatchPane: NSView {
             notice.bottomAnchor.constraint(equalTo: playerHost.bottomAnchor, constant: -16)
         ])
         restorePlayer(player)
+        setRinkSelected(false)
     }
 
     required init?(coder: NSCoder) { fatalError("WatchPane requires a rink and player") }
+
+    func setRinkSelected(_ selected: Bool) {
+        gameSheet.isEnabled = selected
+        finals.isEnabled = selected
+    }
 
     func setImmersive(_ enabled: Bool) {
         strip.isHidden = enabled

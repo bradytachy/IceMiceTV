@@ -1,14 +1,14 @@
-name: Publish IceMiceTV 1.0.0
+name: Publish IceMiceTV 1.1.0
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/release.yml'
-      - 'downloads/IceMiceTV-1.0.0-macOS.zip'
-      - 'downloads/IceMiceTV-1.0.0-macOS.zip.sha256'
+      - 'downloads/IceMiceTV-1.1.0-macOS.zip'
+      - 'downloads/IceMiceTV-1.1.0-macOS.zip.sha256'
   workflow_dispatch:
 
-concurrency: publish-icemicetv-1.0.0
+concurrency: publish-icemicetv-1.1.0
 permissions:
   contents: write
 
@@ -29,10 +29,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v1.0.0
-          zip=IceMiceTV-1.0.0-macOS.zip
+          tag=v1.1.0
+          zip=IceMiceTV-1.1.0-macOS.zip
           sum="$zip.sha256"
-          sha=1a10edee7fddcb2805d287802955178ea03eb17fe38b21c645cdc4a24350f21f
+          sha=a894bb0ce7088042349328a751cdd2f045d7cdb2e733bb743948a634fb91318f
           printf '%s  %s\n' "$sha" "$zip" | cmp - "$sum"
           sha256sum --check "$sum"
           if git rev-parse --verify -q "refs/tags/$tag" >/dev/null; then
@@ -42,8 +42,8 @@ jobs:
             done
           fi
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.0.0" \
-              --notes "Download the ZIP for an Apple Silicon Mac running macOS 12 or later. See the README for installation and two-rink setup."
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "IceMiceTV 1.1.0" \
+              --notes "See recent finals for linked rinks and open GameSheet box scores without retuning either player. Download the ZIP for an Apple Silicon Mac running macOS 12 or later. See the README for installation and setup."
           fi
           check="$(mktemp -d)"
           gh release view "$tag" --json assets --jq '.assets[].name' > "$check/names"

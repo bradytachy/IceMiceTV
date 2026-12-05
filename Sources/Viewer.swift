@@ -7,6 +7,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                   backing: .buffered, defer: false)
     private let tabs = NSTabView()
+    private let scoresTab = NSTabViewItem(identifier: "scores")
     private let header = NSView()
     private lazy var brand = BrandBadge(mascot: NSImage(contentsOf: Self.resource.appendingPathComponent("web/mascot.png")),
                                         compact: false)
@@ -18,7 +19,6 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private var layoutItems: [NSMenuItem] = []
     private var panes: [WatchPane] = []
     private var transportButtons: [NSButton] = []
-    private var gameSheetButtons: [NSButton] = []
     private var immersive = false
     private var escapeMonitor: Any?
     private var showFullPage = false
@@ -60,6 +60,8 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
             }
             makeGuide()
             makePlayers(sources: [monitor, gameSheet])
+            scoresTab.label = "GameSheet scores"
+            tabs.addTabViewItem(scoresTab)
             dashboard = DashboardProcess(resources: Self.resource, tune: { [weak self] pane, id in
                 self?.tune(pane, id)
             }, report: { [weak self] message in self?.show(message) })
@@ -112,7 +114,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         header.appearance = NSAppearance(named: .darkAqua)
         header.wantsLayer = true
         header.layer?.backgroundColor = NSColor(srgbRed: 0.02, green: 0.07, blue: 0.15, alpha: 1).cgColor
-        navigation = NSSegmentedControl(labels: ["Guide", "Watch"], trackingMode: .selectOne,
+        navigation = NSSegmentedControl(labels: ["Guide", "Watch", "Scores"], trackingMode: .selectOne,
                                          target: self, action: #selector(changeTab(_:)))
         navigation.selectedSegment = 0
         navigation.setAccessibilityLabel("IceMiceTV view")
@@ -146,6 +148,7 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
             header.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: container.trailingAnchor), headerHeight,
             navigation.leadingAnchor.constraint(equalTo: brand.trailingAnchor, constant: 16),
+            navigation.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
             navigation.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             actions.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -16),
             actions.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -196,10 +199,13 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
             transportButtons.append(play)
             let gameSheet = button("GameSheet", #selector(openGameSheet(_:)), i)
             gameSheet.toolTip = i == 0 ? "GameSheet details for rink A (⌘1)" : "GameSheet details for rink B (⌘2)"
-            gameSheet.isEnabled = false
-            gameSheetButtons.append(gameSheet)
+            let finals = button("Finals", #selector(openFinals(_:)), i)
+            let finalsLabel = i == 0 ? "Recent team finals for rink A" : "Recent team finals for rink B"
+            finals.toolTip = finalsLabel
+            finals.setAccessibilityLabel(finalsLabel)
             let pane = WatchPane(rink: i == 0 ? "Rink A" : "Rink B", player: player, picker: picker, status: status,
-                                 play: play, mute: mute, retry: button("Retry", #selector(retry(_:)), i), gameSheet: gameSheet)
+                                 play: play, mute: mute, retry: button("Retry", #selector(retry(_:)), i),
+                                 gameSheet: gameSheet, finals: finals)
             pane.configureSignIn(target: self, action: #selector(authorizeRink(_:)), pane: i)
             board.addSubview(pane)
             panes.append(pane)
@@ -261,10 +267,19 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         NSApp.mainMenu = main
     }
 
-    private func selectTab(_ index: Int) {
+    private func selectTab(_ index: Int, scoresRink: Int? = nil) {
+        if index == 2 {
+            if !(scoresTab.view is ScoresView) { scoresTab.view = ScoresView(frame: .zero) }
+            updateScoreRinks(preferredPane: scoresRink)
+        }
         tabs.selectTabViewItem(at: index)
         navigation?.selectedSegment = index
         layoutControls.isHidden = index != 1
+    }
+
+    private func updateScoreRinks(preferredPane: Int? = nil) {
+        let rinks = flow.targets.map { id in id.flatMap { byID[$0] } }
+        (scoresTab.view as? ScoresView)?.setRinks(rinks, preferredPane: preferredPane)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -337,6 +352,12 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         guard let id = flow.targets[sender.tag], let url = player.url, LiveBarn.surfaceID(url) == id else { return }
         player.callAsyncJavaScript("return await globalThis.iceMiceTVTogglePlayback?.();",
                                    arguments: [:], in: nil, in: world, completionHandler: nil)
+    }
+
+    @objc private func openFinals(_ sender: NSButton) {
+        let pane = sender.tag
+        guard flow.targets.indices.contains(pane), flow.targets[pane] != nil else { return }
+        selectTab(2, scoresRink: pane)
     }
 
     @objc private func openGameSheet(_ sender: Any) {
@@ -423,12 +444,13 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         frameTimes.removeValue(forKey: pane)
         transportButtons[pane].isEnabled = false
         transportButtons[pane].title = "Play"
-        gameSheetButtons[pane].isEnabled = id != nil
+        panes[pane].setRinkSelected(id != nil)
         pairConfirmed = false
         selectors[pane].title = id.flatMap { byID[$0]?.label } ?? "Choose a rink…"
         selectors[pane].toolTip = id.flatMap { byID[$0]?.location } ?? "Search the venue catalog"
         selectTab(1)
         apply(flow.select(pane, id))
+        updateScoreRinks()
         updatePairStatus()
         updateBoardLayout()
     }

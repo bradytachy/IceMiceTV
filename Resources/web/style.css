@@ -3,11 +3,19 @@
 :root{background:#eaf0f2;color:#10243a}
 .guide-brand {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 20px;
   background: #021027;
   color: white;
   border-bottom: 2px solid #f28c32;
   padding: 7px max(16px, calc((100vw - 1040px)/2));
 }
+.score-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.score-links a { color: #f7f9fa; font-size: .9rem; padding: 5px 0; text-underline-offset: .2em; }
+.score-links a:hover { color: #ffae66; }
 .embedded-guide .guide-brand { display: none; }
 body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
 .guide-scroll { flex: 1; min-height: 0; overflow: auto; }

@@ -9,6 +9,7 @@ import WebKit
         var panes: [WatchPane] = []
         var players: [WKWebView] = []
         var buttons: [NSButton] = []
+        var finalsButtons: [NSButton] = []
         for rink in ["Rink A", "Rink B"] {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = dataStore
@@ -17,9 +18,14 @@ import WebKit
                                   target: nil, action: nil)
             picker.cell?.lineBreakMode = .byTruncatingTail
             picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let controls = ["Play", "Mute", "Retry", "GameSheet"].map { NSButton(title: $0, target: nil, action: nil) }
-            let pane = WatchPane(rink: rink, player: player, picker: picker, status: NSTextField(labelWithString: "Playing"),
-                                 play: controls[0], mute: controls[1], retry: controls[2], gameSheet: controls[3])
+            let controls = ["Play", "Mute", "Retry", "GameSheet", "Finals"].map { NSButton(title: $0, target: nil, action: nil) }
+            let status = NSTextField(labelWithString: "Playing · North Valley Community Recreation and Aquatics Centre")
+            let pane = WatchPane(rink: rink, player: player, picker: picker, status: status,
+                                 play: controls[0], mute: controls[1], retry: controls[2], gameSheet: controls[3], finals: controls[4])
+            precondition(!controls[3].isEnabled && !controls[4].isEnabled)
+            pane.setRinkSelected(true)
+            precondition(controls[3].isEnabled && controls[4].isEnabled)
+            finalsButtons.append(controls[4])
             board.addSubview(pane)
             panes.append(pane)
             players.append(player)
@@ -47,6 +53,12 @@ import WebKit
                 precondition(player.frame.height == pane.frame.height - (fullscreen ? 0 : WatchPane.controlHeight))
             }
             precondition(buttons.allSatisfy { $0.isHiddenOrHasHiddenAncestor == fullscreen })
+            if !fullscreen {
+                for (pane, finals) in zip(panes, finalsButtons) {
+                    let buttonFrame = finals.convert(finals.bounds, to: pane)
+                    precondition(pane.bounds.contains(buttonFrame) && buttonFrame.width >= finals.intrinsicContentSize.width)
+                }
+            }
         }
 
         check(width: 2048, height: 1280, preference: .automatic, stacked: true, fullscreen: true)
