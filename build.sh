@@ -23,6 +23,7 @@ from pathlib import Path
 source, app = map(Path, sys.argv[1:])
 contents = app / "Contents"
 res = contents / "Resources"
+shutil.copyfile(source / "LICENSE", res / "LICENSE")
 # Only these checked-in runtime assets belong in a distributable app.
 runtime_files = (
     "IceMiceTV.icns", "dashboard.py", "gamesheet.js", "player.js", "surfaces.json", "update.py",

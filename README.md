@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Search the worldwide venue guide, send a playing surface to either side, and open GameSheet on the video when the venue provides it.
 
-**[Download IceMiceTV 1.0.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/raw/refs/heads/main/downloads/IceMiceTV-1.0.0-macOS.zip)** · [SHA-256 checksum](downloads/IceMiceTV-1.0.0-macOS.zip.sha256) · [Install on your Mac](#install-on-your-mac)
+**[Download IceMiceTV 1.0.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/raw/refs/heads/main/downloads/IceMiceTV-1.0.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.0.0-macOS.zip.sha256) · [Source code for 1.0.0](https://github.com/bradytachy/IceMiceTV/tree/v1.0.0)
 
 ## Before you start
 
@@ -57,3 +57,9 @@ On an Apple Silicon Mac, install Apple’s Command Line Tools with `xcode-select
 A normal build uses the included catalog. To refresh the snapshot from LiveBarn, run `python3 catalog.py` and rebuild. Updates use the venue directory and do not require a subscriber login.
 
 IceMiceTV is an independent community viewer. LiveBarn provides the players, account service and streams. GameSheet supplies game details on supported feeds. The project drew inspiration from [LivebarnScrape](https://github.com/kineticman/LivebarnScrape).
+
+## License
+
+Copyright © 2026 BR4DY. The original IceMiceTV code, including version 1.0.0, is licensed under the GNU General Public License version 3 only (`GPL-3.0-only`). You may use, modify, and redistribute the code under the [full license terms](LICENSE).
+
+LiveBarn streams and venue data, GameSheet content, and third-party names and logos remain subject to their respective owners’ terms.
