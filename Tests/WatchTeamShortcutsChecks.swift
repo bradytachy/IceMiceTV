@@ -51,10 +51,13 @@ struct WatchTeamShortcutsChecks {
         document.layoutSubtreeIfNeeded()
         clip.scroll(to: NSPoint(x: document.bounds.maxX - clip.bounds.width, y: clip.bounds.minY))
         scroll.reflectScrolledClipView(clip)
-        let lastRect = last.convert(last.bounds, to: clip)
+        // AppKit lays out rounded buttons by their alignment rect. The frame includes
+        // transparent focus-ring margins which differ between macOS versions.
+        let buttonContent = last.alignmentRect(forFrame: last.frame)
+        let lastRect = last.superview!.convert(buttonContent, to: clip)
         let visible = lastRect.intersection(clip.bounds)
         precondition(clip.bounds.minX > 0 && visible.width >= lastRect.width - 1 && visible.height >= 15,
-                     "Last team button at \(lastRect) is outside the scrolled viewport \(clip.bounds)")
+                     "Last team control at \(lastRect) is outside the scrolled viewport \(clip.bounds)")
         last.performClick(nil)
         precondition(picks.map { $0.0 } == [favorites.first!.id, favorites.last!.id] && picks.map { $0.1 } == [0, 1])
 
