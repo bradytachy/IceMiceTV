@@ -2,90 +2,119 @@ import AppKit
 import WebKit
 
 final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
-    private let browser: WKWebView
+    private enum Landing { case search, favorites, rink }
+    private var landing: Landing?
+    private var browser: WKWebView?
+    private let content = NSView()
+    private let toolbar = NSStackView()
     private lazy var rinkScores = RinkScoresView { [weak self] url in self?.load(url) }
+    private let store: ScoreFavorites
+    private lazy var favorites = FavoriteScoresView(store: store, openURL: { [weak self] url in
+        self?.load(url)
+    }, searchDirectory: { [weak self] _ in self?.openDirectory() })
     private let message = NSTextField(wrappingLabelWithString: "")
     private lazy var alternatePage = NSButton(title: "Open Sun Prairie Tournament Page", target: self,
-                                             action: #selector(openTournamentPage))
+                                              action: #selector(openTournamentPage))
     private let back = NSButton(title: "Back", target: nil, action: nil)
+    private lazy var find = NSButton(title: "Find a League", target: self, action: #selector(openDirectory))
+    private lazy var external = NSButton(title: "Open in Browser", target: self, action: #selector(openInBrowser))
     private let progress = NSProgressIndicator()
     private var observations: [NSKeyValueObservation] = []
     private weak var openLinkButton: NSButton?
-    private var requestedURL = GameSheetScores.sunPrairie
+    private var requestedURL: URL?
     private var failedURL: URL?
     private var lastDisplayedURL: URL?
 
-    override init(frame: NSRect) {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        browser = WKWebView(frame: .zero, configuration: configuration)
+    init(frame: NSRect = .zero, store: ScoreFavorites) {
+        self.store = store
         super.init(frame: frame)
-
-        browser.navigationDelegate = self
-        browser.allowsBackForwardNavigationGestures = true
-        browser.setAccessibilityLabel("GameSheet results")
+        favorites.didChangeFavorites = { [weak self] in self?.openHome() }
+        rinkScores.currentPage = { [weak self] in self?.currentURL }
         back.target = self
         back.action = #selector(goBack)
         back.keyEquivalent = "["
         back.toolTip = "Go back to the previous scores page (⌘[)"
-        let find = NSButton(title: "Find a League", target: self, action: #selector(openDirectory))
         find.toolTip = "Search GameSheet by league or tournament name"
-        let tournament = NSButton(title: "Sun Prairie", target: self, action: #selector(openTournament))
-        tournament.toolTip = "Groundhog Games · Squirt A and PeeWee A · December 5–6, 2026"
+        let save = NSButton(title: "Add Favorite…", target: self, action: #selector(addFavorite))
         let paste = NSButton(title: "Open Link…", target: self, action: #selector(promptForLink))
         paste.keyEquivalent = "l"
         paste.toolTip = "Open a public GameSheet link (⌘L)"
         let refresh = NSButton(title: "Reload", target: self, action: #selector(reloadPage))
         refresh.keyEquivalent = "r"
         refresh.toolTip = "Reload the scores page (⌘R)"
-        let external = NSButton(title: "Open in Browser", target: self, action: #selector(openInBrowser))
         external.toolTip = "Open this GameSheet page in your default browser"
-
         progress.style = .spinning
         progress.controlSize = .small
         progress.isDisplayedWhenStopped = false
-        let spacer = NSView()
-        let toolbar = NSStackView(views: [back, find, tournament, paste, spacer, progress, refresh, external])
+        for view in [back, find, paste, save, NSView(), progress, refresh, external] as [NSView] {
+            toolbar.addArrangedSubview(view)
+        }
         toolbar.spacing = 6
+        toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 4, right: 12)
         message.alignment = .center
         message.isHidden = true
         alternatePage.isHidden = true
-        rinkScores.currentPage = { [weak self] in self?.currentURL }
-        for view in [toolbar, rinkScores, browser, message, alternatePage] as [NSView] {
+        let stack = NSStackView(views: [toolbar, rinkScores, content])
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        for view in [favorites, message, alternatePage] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
+            content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            toolbar.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            toolbar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            rinkScores.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 8),
-            rinkScores.leadingAnchor.constraint(equalTo: leadingAnchor),
-            rinkScores.trailingAnchor.constraint(equalTo: trailingAnchor),
-            browser.topAnchor.constraint(equalTo: rinkScores.bottomAnchor),
-            browser.leadingAnchor.constraint(equalTo: leadingAnchor),
-            browser.trailingAnchor.constraint(equalTo: trailingAnchor),
-            browser.bottomAnchor.constraint(equalTo: bottomAnchor),
-            message.centerXAnchor.constraint(equalTo: browser.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: browser.centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
+            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            favorites.topAnchor.constraint(equalTo: content.topAnchor), favorites.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            favorites.leadingAnchor.constraint(equalTo: content.leadingAnchor), favorites.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            message.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            message.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            message.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -48),
             alternatePage.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 8),
             alternatePage.centerXAnchor.constraint(equalTo: message.centerXAnchor)
         ])
-        observations.append(browser.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, _ in
-            self?.updateBackButton()
-        })
-        observations.append(browser.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
-            if view.isLoading { self?.progress.startAnimation(nil) }
-            else { self?.progress.stopAnimation(nil) }
-        })
-        load(GameSheetScores.sunPrairie)
+        toolbar.isHidden = true
+        rinkScores.isHidden = true
+        favorites.isHidden = true
+    }
+
+    override convenience init(frame: NSRect) {
+        self.init(frame: frame, store: ScoreFavorites(defaults: UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!))
     }
 
     required init?(coder: NSCoder) { fatalError("ScoresView is created programmatically") }
 
-    func setRinks(_ selected: [Surface?], preferredPane: Int? = nil) {
-        rinkScores.setRinks(selected, preferredPane: preferredPane)
+    func openHome() {
+        deactivate()
+        if favorites.hasFavorites {
+            landing = .favorites
+            favorites.isHidden = false
+            favorites.activate()
+        } else {
+            landing = .search
+            load(GameSheetScores.directory)
+        }
+    }
+
+    func openRink(_ selected: [Surface?], pane: Int) {
+        deactivate()
+        landing = .rink
+        toolbar.isHidden = false
+        rinkScores.isHidden = false
+        rinkScores.setRinks(selected, preferredPane: pane)
+        updateControls()
+    }
+
+    func deactivate() {
+        if landing == .rink { rinkScores.setRinks([]) }
+        landing = nil
+        discardBrowser()
+        favorites.deactivate()
+        favorites.isHidden = true
+        rinkScores.isHidden = true
+        toolbar.isHidden = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -93,24 +122,73 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
         dirtyRect.fill()
     }
 
-    private var currentURL: URL {
+    var currentURL: URL? {
         if let failedURL { return failedURL }
-        if let url = browser.url, GameSheetScores.allowsNavigation(to: url), !browser.isLoading { return url }
+        if let browser, !browser.isLoading, let url = browser.url, GameSheetScores.allowsNavigation(to: url) { return url }
         return requestedURL
     }
 
+    private func makeBrowser() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        browser = web
+        web.navigationDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        web.setAccessibilityLabel("GameSheet results")
+        web.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(web, positioned: .below, relativeTo: message)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: content.topAnchor), web.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: content.leadingAnchor), web.trailingAnchor.constraint(equalTo: content.trailingAnchor)
+        ])
+        observations.append(web.observe(\.canGoBack, options: [.new]) { [weak self] web, _ in
+            if self?.browser === web { self?.updateControls() }
+        })
+        observations.append(web.observe(\.url, options: [.new]) { [weak self] web, _ in
+            if self?.browser === web { self?.updateControls() }
+        })
+        observations.append(web.observe(\.isLoading, options: [.new]) { [weak self] web, _ in
+            guard let self, self.browser === web else { return }
+            if web.isLoading { self.progress.startAnimation(nil) }
+            else { self.progress.stopAnimation(nil) }
+        })
+        return web
+    }
+
+    private func discardBrowser() {
+        observations.removeAll()
+        browser?.navigationDelegate = nil
+        browser?.stopLoading()
+        browser?.removeFromSuperview()
+        browser = nil
+        requestedURL = nil
+        failedURL = nil
+        lastDisplayedURL = nil
+        progress.stopAnimation(nil)
+        message.isHidden = true
+        alternatePage.isHidden = true
+    }
+
     private func load(_ url: URL) {
+        guard landing != nil, GameSheetScores.allowsNavigation(to: url) else { return }
+        if !favorites.isHidden {
+            favorites.deactivate()
+            favorites.isHidden = true
+        }
+        let web = browser ?? makeBrowser()
         requestedURL = url
+        toolbar.isHidden = false
         showPage()
-        browser.load(URLRequest(url: url))
+        web.load(URLRequest(url: url))
     }
 
     private func showPage() {
         failedURL = nil
         message.isHidden = true
         alternatePage.isHidden = true
-        browser.isHidden = false
-        updateBackButton()
+        browser?.isHidden = false
+        updateControls()
     }
 
     private func showFailure(_ url: URL, reason: String) {
@@ -118,34 +196,47 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
         message.stringValue = "\(reason)\nChoose Reload to try again or Open in Browser to visit GameSheet."
         message.isHidden = false
         alternatePage.isHidden = GameSheetScores.alternatePage(for: url) == nil
-        browser.isHidden = true
-        updateBackButton()
+        browser?.isHidden = true
+        updateControls()
     }
 
-    private func updateBackButton() {
-        back.isEnabled = browser.canGoBack || (failedURL != nil && lastDisplayedURL != nil && failedURL != lastDisplayedURL)
+    private func updateControls() {
+        let url = currentURL
+        external.isEnabled = url != nil
+        find.isHidden = url == GameSheetScores.directory
+        back.isEnabled = landing != .search || browser?.canGoBack == true || (url != nil && url != GameSheetScores.directory)
     }
 
     @objc private func goBack() {
         if let failedURL, let lastDisplayedURL, failedURL != lastDisplayedURL {
             load(lastDisplayedURL)
-        } else {
+        } else if let browser, browser.canGoBack {
             showPage()
             browser.goBack()
+        } else if landing == .rink, browser != nil {
+            discardBrowser()
+            updateControls()
+        } else {
+            openHome()
         }
     }
+
     @objc private func openDirectory() { load(GameSheetScores.directory) }
-    @objc private func openTournament() { load(GameSheetScores.sunPrairie) }
     @objc private func openTournamentPage() { load(GameSheetScores.sunPrairieTournamentPage) }
 
+    @objc private func addFavorite() {
+        let link = currentURL
+        favorites.addFavorite(link: link == GameSheetScores.directory ? nil : link)
+    }
+
     @objc private func reloadPage() {
-        rinkScores.reload()
-        if failedURL != nil || browser.url == nil { load(currentURL) }
-        else { browser.reload() }
+        if landing == .rink { rinkScores.reload() }
+        if failedURL != nil, let url = currentURL { load(url) }
+        else { browser?.reload() }
     }
 
     @objc private func openInBrowser() {
-        NSWorkspace.shared.open(GameSheetScores.alternatePage(for: currentURL) ?? currentURL)
+        if let url = currentURL { NSWorkspace.shared.open(GameSheetScores.alternatePage(for: url) ?? url) }
     }
 
     @objc private func promptForLink() {
@@ -176,32 +267,27 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if action.targetFrame?.isMainFrame == false {
-            decisionHandler(.allow)
-            return
-        }
+        guard webView === browser else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
         guard let url = action.request.url, GameSheetScores.allowsNavigation(to: url) else {
             decisionHandler(.cancel)
             return
         }
-        if action.targetFrame == nil {
-            decisionHandler(.cancel)
-            load(url)
-            return
-        }
+        if action.targetFrame == nil { decisionHandler(.cancel); load(url); return }
         requestedURL = url
         decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard webView === browser else { decisionHandler(.cancel); return }
         if response.isForMainFrame {
             guard let url = response.response.url, GameSheetScores.allowsNavigation(to: url) else {
-                showFailure(requestedURL, reason: "This page redirected outside GameSheet scores.")
+                if let requestedURL { showFailure(requestedURL, reason: "This page redirected outside GameSheet scores.") }
                 decisionHandler(.cancel)
                 return
             }
-            if let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+            if let http = response.response as? HTTPURLResponse, http.statusCode >= 400, let url = http.url {
                 showFailure(url, reason: "GameSheet could not display this page (HTTP \(http.statusCode)).")
                 decisionHandler(.cancel)
                 return
@@ -211,20 +297,22 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === browser else { return }
         if let url = webView.url, GameSheetScores.allowsNavigation(to: url) { lastDisplayedURL = url }
+        updateControls()
     }
 
-    private func failed(_ error: Error) {
+    private func failed(_ web: WKWebView, _ error: Error) {
+        guard web === browser, let requestedURL else { return }
         let error = error as NSError
         guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled),
               error.domain != "WebKitErrorDomain" || error.code != 102 else { return }
         showFailure(requestedURL, reason: error.localizedDescription)
     }
 
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
-
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        showFailure(currentURL, reason: "The GameSheet page closed unexpectedly.")
+        if webView === browser, let url = currentURL { showFailure(url, reason: "The GameSheet page closed unexpectedly.") }
     }
 }

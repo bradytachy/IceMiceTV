@@ -1,0 +1,157 @@
+import Foundation
+
+struct ScoreFavorite: Equatable, Identifiable {
+    enum Kind: String { case team, league }
+    private enum Scope: String { case seasons, leagues }
+
+    let kind: Kind
+    let name: String
+    let division: String
+    private let scope: Scope
+    private let scopeID: Int
+    private let teamID: Int?
+
+    init?(kind: Kind, name: String, link: String, division: String = "") {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let level = kind == .team ? division.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        guard !label.isEmpty, label.count <= 120, level.count <= 120,
+              !(label + level).unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              let url = GameSheetScores.pastedLink(link) else { return nil }
+        let path = url.path.split(separator: "/")
+        guard path.count >= 2, let scope = Scope(rawValue: String(path[0])),
+              let scopeID = Int(path[1]), scopeID > 0 else { return nil }
+        var teamID: Int?
+        if kind == .team {
+            guard !GameSheetFinals.nameKey(label).isEmpty else { return nil }
+            let filters = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let rawID = path.count >= 4 && path[2] == "teams" ? String(path[3]) : filters.first { $0.name == "filter[team]" }?.value
+            if let rawID {
+                guard !rawID.isEmpty, rawID.utf8.allSatisfy({ (48...57).contains($0) }),
+                      let id = Int(rawID), id > 0 else { return nil }
+                teamID = id
+            }
+        }
+        self.kind = kind
+        self.name = label
+        self.division = level
+        self.scope = scope
+        self.scopeID = scopeID
+        self.teamID = teamID
+    }
+
+    var id: String {
+        let source = "\(scope.rawValue)/\(scopeID)"
+        guard kind == .team else { return source }
+        if let teamID { return "\(source)/teams/\(teamID)" }
+        return "\(source)/names/\(GameSheetFinals.nameKey(name))/\(GameSheetFinals.nameKey(division))"
+    }
+
+    var gamesURL: URL {
+        var page = URLComponents(string: "https://gamesheetstats.com/\(scope.rawValue)/\(scopeID)/games")!
+        var fields = [URLQueryItem(name: "filter[status]", value: "completed")]
+        if kind == .team {
+            fields.append(teamID.map { URLQueryItem(name: "filter[team]", value: String($0)) }
+                ?? URLQueryItem(name: "filter[query]", value: name))
+        }
+        page.queryItems = fields
+        page.percentEncodedQuery = page.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return page.url!
+    }
+
+    func recent() async throws -> [GameSheetFinals.Row] {
+        try await recent(fetch: GameSheetFinals.publicData)
+    }
+
+    func recent(fetch: (URL) async throws -> Data) async throws -> [GameSheetFinals.Row] {
+        let team = kind == .team ? name : nil
+        if scope == .seasons {
+            return try await GameSheetFinals.read(season: scopeID, name: team, division: division, teamID: teamID, fetch: fetch)
+        }
+        // A league can contain several concurrent seasons. Its public directory lists
+        // season IDs. The game feed and box scores are always addressed by season.
+        let directory = URL(string: "https://gamesheetstats.com/api/leagues/\(scopeID)/seasons")!
+        let data = try await fetch(directory)
+        struct Season: Decodable {
+            let id: Int
+            let start: String?
+            let end: String?
+            let isPublic: Bool?
+            private enum CodingKeys: String, CodingKey { case id, start, end, isPublic }
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                if let parsed = try? values.decode(String.self, forKey: .id), let id = Int(parsed) { self.id = id }
+                else { id = try values.decode(Int.self, forKey: .id) }
+                start = try values.decodeIfPresent(String.self, forKey: .start)
+                end = try values.decodeIfPresent(String.self, forKey: .end)
+                if let raw = try? values.decode(String.self, forKey: .isPublic) {
+                    isPublic = ["1", "true"].contains(raw.lowercased())
+                } else if let raw = try? values.decode(Int.self, forKey: .isPublic) {
+                    isPublic = raw == 1
+                } else { isPublic = try values.decodeIfPresent(Bool.self, forKey: .isPublic) }
+            }
+        }
+        struct Directory: Decodable { var data: [Season]; var status: String? }
+        let response = try JSONDecoder().decode(Directory.self, from: data)
+        guard response.status != "error" else { throw GameSheetFinals.ReadError.unavailable }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.timeZone = TimeZone(secondsFromGMT: 0)
+        day.dateFormat = "yyyy-MM-dd"
+        // A local end date is over everywhere 36 hours after midnight UTC.
+        let latestLocalDate = Date().addingTimeInterval(14 * 3600)
+        let seasons = response.data.compactMap { season -> (id: Int, until: Date)? in
+            guard season.isPublic != false else { return nil }
+            // At UTC+14 the season's first local day can already have begun.
+            if let start = season.start.flatMap({ day.date(from: String($0.prefix(10))) }), start > latestLocalDate { return nil }
+            let lastDay = season.end.flatMap { day.date(from: String($0.prefix(10))) }
+            return (season.id, lastDay?.addingTimeInterval(36 * 3600) ?? .distantFuture)
+        }.sorted { $0.until > $1.until }
+        var seen = Set<Int>()
+        var finals: [GameSheetFinals.Row] = []
+        for season in seasons {
+            try Task.checkCancellation()
+            if finals.count == 3, let third = finals.last?.playedAt, season.until < third { break }
+            guard season.id > 0 else { throw GameSheetFinals.ReadError.incomplete }
+            guard seen.insert(season.id).inserted else { continue }
+            finals += try await GameSheetFinals.read(season: season.id, name: team, division: division, teamID: teamID, fetch: fetch)
+            finals.sort {
+                if $0.playedAt == $1.playedAt { return $0.url > $1.url }
+                return ($0.playedAt ?? .distantPast) > ($1.playedAt ?? .distantPast)
+            }
+            finals = Array(finals.prefix(3))
+        }
+        return finals
+    }
+}
+
+struct ScoreFavorites {
+    let defaults: UserDefaults
+    private let key = "scores.favorites"
+
+    var all: [ScoreFavorite] {
+        let stored = defaults.array(forKey: key) ?? []
+        var ids = Set<String>()
+        return stored.compactMap { entry in
+            guard let item = entry as? [String: String], let type = item["kind"], let kind = ScoreFavorite.Kind(rawValue: type),
+                  let name = item["name"], let link = item["link"],
+                  let favorite = ScoreFavorite(kind: kind, name: name, link: link, division: item["division"] ?? ""),
+                  ids.insert(favorite.id).inserted else { return nil }
+            return favorite
+        }
+    }
+
+    func save(_ favorite: ScoreFavorite, replacing oldID: String? = nil) {
+        var items = all
+        let index = items.prefix { $0.id != (oldID ?? favorite.id) }.filter { $0.id != favorite.id }.count
+        items.removeAll { $0.id == oldID || $0.id == favorite.id }
+        items.insert(favorite, at: min(index, items.count))
+        write(items)
+    }
+
+    func remove(_ id: String) { write(all.filter { $0.id != id }) }
+
+    private func write(_ items: [ScoreFavorite]) {
+        defaults.set(items.map { ["kind": $0.kind.rawValue, "name": $0.name, "division": $0.division,
+                                  "link": $0.gamesURL.absoluteString] }, forKey: key)
+    }
+}

@@ -269,17 +269,19 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
 
     private func selectTab(_ index: Int, scoresRink: Int? = nil) {
         if index == 2 {
-            if !(scoresTab.view is ScoresView) { scoresTab.view = ScoresView(frame: .zero) }
-            updateScoreRinks(preferredPane: scoresRink)
+            let scores = scoresTab.view as? ScoresView ?? ScoresView(frame: .zero)
+            if scoresTab.view !== scores { scoresTab.view = scores }
+            if let scoresRink {
+                scores.openRink(flow.targets.map { id in id.flatMap { byID[$0] } }, pane: scoresRink)
+            } else {
+                scores.openHome()
+            }
+        } else if tabs.selectedTabViewItem === scoresTab {
+            (scoresTab.view as? ScoresView)?.deactivate()
         }
         tabs.selectTabViewItem(at: index)
         navigation?.selectedSegment = index
         layoutControls.isHidden = index != 1
-    }
-
-    private func updateScoreRinks(preferredPane: Int? = nil) {
-        let rinks = flow.targets.map { id in id.flatMap { byID[$0] } }
-        (scoresTab.view as? ScoresView)?.setRinks(rinks, preferredPane: preferredPane)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -450,7 +452,6 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         selectors[pane].toolTip = id.flatMap { byID[$0]?.location } ?? "Search the venue catalog"
         selectTab(1)
         apply(flow.select(pane, id))
-        updateScoreRinks()
         updatePairStatus()
         updateBoardLayout()
     }

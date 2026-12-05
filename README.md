@@ -4,7 +4,7 @@
 
 Watch two LiveBarn games in one fullscreen window on your Mac. Choose either feed from the worldwide venue guide, or open **Scores** to look up a finished game on GameSheet while both players stay tuned.
 
-**[Download IceMiceTV 1.1.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.1.0/IceMiceTV-1.1.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.1.0-macOS.zip.sha256) · [Source code for 1.1.0](https://github.com/bradytachy/IceMiceTV/tree/v1.1.0)
+**[Download IceMiceTV 1.2.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.2.0/IceMiceTV-1.2.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](downloads/IceMiceTV-1.2.0-macOS.zip.sha256) · [Source code for 1.2.0](https://github.com/bradytachy/IceMiceTV/tree/v1.2.0)
 
 ## Fullscreen layouts
 
@@ -26,7 +26,7 @@ For two simultaneous games, plan on using both viewing slots on **LiveBarn Premi
 2. **First installation:** drag **IceMiceTV.app** into **Applications**, then double-click it. The native guide and players work without Terminal or a separate Python installation.
 3. **Upgrading from a 0.x build:** quit IceMiceTV and double-click **Install-IceMiceTV.command** in the extracted folder. It installs in your home Applications folder and cleans up recognized legacy account files and player data. This installer uses Apple’s Command Line Tools. If macOS prompts for them, finish the installation and run the installer again.
 
-If you already have version 1.0.0, quit IceMiceTV, then drag the new app onto your existing copy in Finder and choose **Replace**.
+If you installed an earlier version in your home Applications folder, double-click **Install-IceMiceTV.command** in the extracted folder. It quits the running app, installs and opens the new version, then moves the previous copy to Trash. If you installed in the system Applications folder, quit the app and replace that copy in Finder.
 
 This community build is ad hoc signed and has no Apple notarization. If macOS blocks opening it, make sure the download came from this repository and follow Apple’s instructions for approving that individual app. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
@@ -47,7 +47,9 @@ This community build is ad hoc signed and has no Apple notarization. If macOS bl
 
 ## Find a final score
 
-Open **Scores → Sun Prairie** for the Squirt A and PeeWee A Groundhog Games on December 5–6, 2026. Select a completed game to see the box score and any period totals or shots published by the scorekeeper. For another tournament, use **Find a League** or **Open Link…** to paste a public GameSheet link. You can return to **Watch** with both feeds still selected. [Browse GameSheet](https://www.gamesheetinc.com/stats)
+Open **Scores** to see recent completed games for your favorite teams and leagues. On first use, you’ll see a blank league and tournament search. Search for a league or tournament to browse its results, or use **Open Link…** with a public GameSheet link.
+
+Use **Add Favorite…** to save a league or a team. For a team, enter its name as shown on GameSheet and its division when needed. Open a final to see the box score. You can edit or remove favorites from Scores. Removing the last favorite brings you back to search. [Browse GameSheet](https://www.gamesheetinc.com/stats)
 
 To follow a team at a particular rink, click **Finals** in that player's header. **Recent finals** shows up to three results for the linked team, including away games. Use **Rink A** or **Rink B** in Scores to switch between them. Both Sun Prairie Ice Arena surfaces start with Sun Prairie’s Groundhog Games results. Milwaukee’s Wilson Park Ice Arena starts with SHAW Pee Wee in that tournament.
 

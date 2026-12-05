@@ -5,12 +5,13 @@ enum GameSheetFinals {
         let away: String, home: String
         let awayScore: Int, homeScore: Int
         let date: String, url: String, awayDivision: String, homeDivision: String
+        var playedAt: Date? = nil
     }
 
     enum ReadError: Error { case unavailable, incomplete }
     private typealias Object = [String: Any]
 
-    static func recent(season: Int, name: String, division: String? = nil, teamID: Int? = nil) async throws -> [Row] {
+    private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
@@ -18,19 +19,23 @@ enum GameSheetFinals {
         config.urlCache = nil
         config.timeoutIntervalForRequest = 4
         config.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        return try await read(season: season, name: name, division: division, teamID: teamID) { url in
-            var request = URLRequest(url: url)
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  http.url?.scheme == "https", http.url?.host == "gamesheetstats.com" else { throw ReadError.unavailable }
-            return data
-        }
+        return URLSession(configuration: config)
+    }()
+
+    static func publicData(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url?.scheme == "https", http.url?.host == "gamesheetstats.com" else { throw ReadError.unavailable }
+        return data
     }
 
-    private static func key(_ value: String) -> String {
+    static func recent(season: Int, name: String, division: String? = nil, teamID: Int? = nil) async throws -> [Row] {
+        try await read(season: season, name: name, division: division, teamID: teamID, fetch: publicData)
+    }
+
+    static func nameKey(_ value: String) -> String {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
                       locale: Locale(identifier: "en_US_POSIX")).components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
     }
@@ -57,7 +62,7 @@ enum GameSheetFinals {
                 guard let id else { throw ReadError.incomplete }
                 return id == teamID // A provider team ID identifies the selected team across name changes.
             }
-            let teamKey = key(name), levelKey = key(division)
+            let teamKey = GameSheetFinals.nameKey(name), levelKey = GameSheetFinals.nameKey(division)
             if levelKey.isEmpty && !divisionKey.isEmpty {
                 if teamKey == nameKey + divisionKey || (teamKey == nameKey && teamKey.hasSuffix(divisionKey)) { return true }
                 if teamKey == nameKey { throw ReadError.incomplete }
@@ -69,12 +74,12 @@ enum GameSheetFinals {
 
     // The public games page uses the season's unified-games list. Only this response's
     // scoreboard fields are read. The caller can use the public widget when the schema changes.
-    static func read(season: Int, name: String, division: String? = nil, teamID: Int? = nil,
+    static func read(season: Int, name: String? = nil, division: String? = nil, teamID: Int? = nil,
                      now: Date = Date(), pageSize: Int = 100, maxPages: Int = 5,
                      fetch: (URL) async throws -> Data) async throws -> [Row] {
-        let nameKey = key(name), divisionKey = key(division ?? "")
-        let searchWord = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map(String.init)
-        guard season > 0, !nameKey.isEmpty, teamID.map({ $0 > 0 }) != false, pageSize > 0, maxPages > 0 else {
+        let nameKey = name.map(Self.nameKey), divisionKey = Self.nameKey(division ?? "")
+        let searchWord = name?.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map(String.init)
+        guard season > 0, nameKey?.isEmpty != true, teamID.map({ $0 > 0 && nameKey != nil }) != false, pageSize > 0, maxPages > 0 else {
             throw ReadError.unavailable
         }
         let iso = ISO8601DateFormatter(), fractional = ISO8601DateFormatter()
@@ -124,8 +129,10 @@ enum GameSheetFinals {
                 guard let status = (game["status"] as? String)?.lowercased() else { throw ReadError.incomplete }
                 if nonfinal.contains(status) { continue }
                 let away = try Team(game["visitor"]), home = try Team(game["home"])
-                guard try away.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID)
-                        || home.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID) else { continue }
+                if let nameKey {
+                    guard try away.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID)
+                            || home.matches(nameKey: nameKey, divisionKey: divisionKey, teamID: teamID) else { continue }
+                }
                 guard ["final", "final/ot", "final/so", "completed"].contains(status),
                       let stamp, let id = integer(game["gameId"]) ?? integer(game["id"]), id > 0,
                       let a = away.goals, let h = home.goals else { throw ReadError.incomplete }
@@ -133,7 +140,7 @@ enum GameSheetFinals {
                 let row = Row(away: away.name, home: home.name, awayScore: a, homeScore: h,
                               date: label.isEmpty ? DateFormatter.localizedString(from: stamp, dateStyle: .medium, timeStyle: .short) : label,
                               url: "https://gamesheetstats.com/seasons/\(season)/games/\(id)",
-                              awayDivision: away.division, homeDivision: home.division)
+                              awayDivision: away.division, homeDivision: home.division, playedAt: stamp)
                 finals[id] = (stamp, row)
             }
             offset += games.count
