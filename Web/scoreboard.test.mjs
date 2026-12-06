@@ -54,3 +54,43 @@ test('provider errors and missing goalie measurements stay distinct from a recor
   const failed=await scoreboardAPI('team',1,2,async()=>new Response('',{status:403}));
   assert.equal(failed.status,503);
 });
+
+test('a valid empty schedule and a valid box without published stats are not outages', async () => {
+  const team = await scoreboardAPI('team', 1, 2, async () => Response.json({data: []}));
+  assert.equal(team.status, 200);
+  assert.deepEqual(await team.json(), {next:null, finals:[]});
+
+  const box = await scoreboardAPI('box', 1, 2, async () => Response.json({data:{visitor:{}, home:{}}}));
+  assert.equal(box.status, 200);
+  assert.deepEqual(await box.json(), {away:{shots:null,goalies:[]}, home:{shots:null,goalies:[]}});
+});
+
+test('transport errors, provider challenges, and invalid JSON or response envelopes are not empty data', async () => {
+  const failures = [
+    ['network', async () => { throw new TypeError('fetch failed'); }],
+    ['challenge', async () => new Response('<html>Challenge</html>', {status:403,
+      headers:{'Content-Type':'text/html','cf-mitigated':'challenge'}})],
+    ['unexpected HTML', async () => new Response('<html>Maintenance</html>', {headers:{'Content-Type':'text/html'}})],
+    ['invalid JSON', async () => new Response('{', {headers:{'Content-Type':'application/json'}})],
+    ['unexpected envelope', async () => Response.json({message:'Unexpected body'})],
+  ];
+  for (const [label, fetchPublic] of failures) {
+    for (const kind of ['team','box']) {
+      const response = await scoreboardAPI(kind, 1, 2, fetchPublic);
+      assert.equal(response.status, 503, `${label}: ${kind}`);
+      assert.equal(response.headers.get('Cache-Control'), 'no-store');
+      assert.deepEqual(await response.json(), {error:'GameSheet data unavailable'});
+    }
+  }
+});
+
+test('a demo query on the Worker does not enable loopback fixtures', async () => {
+  const unavailable = async () => { throw Error('Offline test'); };
+  const origin = 'https://example.test';
+  const scores = await serve(new Request(origin + '/scores?demo=1'), env, unavailable, null);
+  assert.equal(scores.status, 200);
+  assert.doesNotMatch(await scores.text(), /icemicetv\.preview-seeded|Preview Harbor/);
+  const team = await serve(new Request(origin + '/api/team/81001/91001?demo=1'), env, unavailable, null);
+  assert.equal(team.status, 503);
+  assert.deepEqual(await team.json(), {error:'GameSheet data unavailable'});
+});
