@@ -36,6 +36,8 @@ enum GameSheetTeamCatalogChecks {
         precondition(index.matches("etoile").first?.name == "Étoile de l'Est")
         precondition(index.matches("Unrelated Club").isEmpty && index.matches("").isEmpty)
         precondition(index.matches("Sun Prairie").isEmpty && index.matches("A").isEmpty)
+        precondition(index.matches("Pee-Wee A").contains { $0.url.absoluteString == "https://gamesheetstats.com/seasons/17096/teams/604602/preview" })
+        precondition(index.matches("Squirt B").contains { $0.url.absoluteString == "https://gamesheetstats.com/seasons/16881/teams/602127/preview" })
         precondition(CatalogMatch.score(query: "SHAW 12U A", name: "SHAW", division: "12U", competition: "12U B / 10U A Cup") == nil)
         precondition(CatalogMatch.score(query: "SHAW 12U A", name: "SHAW", division: "12U", competition: "12U A/B Invitational") == nil)
         precondition(CatalogMatch.score(query: "SHAW 12U A", name: "SHAW", division: "12U B", competition: "12U A Cup") == nil)

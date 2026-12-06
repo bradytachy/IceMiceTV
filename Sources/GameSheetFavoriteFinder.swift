@@ -103,7 +103,7 @@ final class GameSheetFavoriteFinder: NSObject, WKNavigationDelegate, WKScriptMes
 
     private func setupSearch() {
         fill(lookup, in: content)
-        query.placeholderString = "Team name"
+        query.placeholderString = "Team name or division"
         query.setAccessibilityLabel("Team name to find")
         query.delegate = self
         query.target = self

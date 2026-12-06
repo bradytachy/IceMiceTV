@@ -28,7 +28,7 @@ async function browser({search = '', data = events, storage = new Map(), scores}
   const fetched = [];
   await vm.runInNewContext(resolver + '\n(async () => {' + script + '\n})()', {
     document: {body: {dataset: {directory: '/r/v1.5.0/teams.json'}}, getElementById: get, createElement: () => new Element()},
-    Option: class { constructor(text, value, unused, selected) { Object.assign(this, {text, value, selected}); } },
+    Option: class extends Element { constructor(text, value, unused, selected) { super(); Object.assign(this, {text, value, selected}); } },
     fetch: async path => {
       fetched.push(path);
       return path.startsWith('/api/') && scores ? scores(path) :
@@ -139,6 +139,57 @@ test('favorite card offers the team-filtered official ticker when the summary fe
   assert.match(words(get('favorite-list')), /Schedule unavailable.*Finals unavailable/);
 });
 
+test('ticker expansion and competition persist; collapse removes the single official frame', async () => {
+  const storage = new Map([['icemicetv.web.score-teams.v1',JSON.stringify([{name:'Example',registrations:[
+    {season:1,team:2,name:'Example',division:'U12',event:'First competition'},
+    {season:3,team:4,name:'Example',division:'U12',event:'Second competition'}]}])]]);
+  const open = data => browser({storage,data,scores:data ? async () => Response.json({next:null,finals:[]}) : undefined});
+  const ticker = get => get('favorite-list').children[0].children.at(-1);
+  const first = await open(events);
+  const [controls,frame,status] = ticker(first.get).children;
+  const [toggle,label,official,retry] = controls.children;
+  assert.equal(toggle.textContent,'Show score ticker');
+  assert.equal(frame.children.length,0);
+  toggle.trigger('click');
+  assert.equal(toggle.textContent,'Hide score ticker');
+  assert.equal(frame.children.length,1);
+  assert.match(frame.children[0].src,/\/seasons\/1\/ticker/);
+  const selector = label.children[0];
+  selector.value = '3/4'; selector.trigger('change');
+  assert.equal(frame.children.length,1);
+  assert.match(official.href,/\/seasons\/3\/games/);
+  assert.equal(new URL(frame.children[0].src).searchParams.get('filter[team]'),'4');
+  const old = frame.children[0];
+  old.trigger('error');
+  assert.match(status.textContent,/Ticker unavailable/);
+  retry.trigger('click');
+  assert.notEqual(frame.children[0],old);
+  const restored = await open(events);
+  assert.match(ticker(restored.get).children[1].children[0].src,/\/seasons\/3\/ticker/);
+  ticker(restored.get).children[0].children[0].trigger('click');
+  assert.equal(ticker(restored.get).children[1].children.length,0);
+  const failed = await open(null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ticker(failed.get).children[1].children.length,0,'explicit collapse wins over fallback');
+});
+
+test('a partial feed keeps details and opens the unavailable competition as the default fallback', async () => {
+  const storage = new Map([['icemicetv.web.score-teams.v1',JSON.stringify([{name:'Example',registrations:[
+    {season:1,team:2,name:'Example',division:'U12',event:'First'},
+    {season:3,team:4,name:'Example',division:'U12',event:'Second'}]}])]]);
+  const {get} = await browser({storage,scores:async path => {
+    if (path === '/api/team/3/4') return new Response('',{status:503});
+    if (path === '/api/team/1/2') return Response.json({next:null,finals:[{season:1,id:99,time:'2026-12-02T20:00:00Z',
+      away:'Example',home:'Visitor',favoriteSide:'away',awayGoals:1,homeGoals:0}]});
+    return Response.json({away:{shots:3},home:{shots:2}});
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  const card = get('favorite-list').children[0];
+  const words = element => [element.textContent,...element.children.map(words)].filter(Boolean).join(' ');
+  assert.match(words(card), /Example 1 – 0 Visitor.*Shots on goal.*One or more linked competitions/);
+  assert.match(card.children.at(-1).children[1].children[0].src,/\/seasons\/3\/ticker/);
+});
+
 test('cards show divisions, separate goalie fields, real zero, missing and unavailable states', async () => {
   const storage = new Map([['icemicetv.web.score-teams.v1', JSON.stringify([{name:'Preview team',
     registrations:[{season:1,team:2,name:'Preview team',division:'U12',event:'Preview competition'}]}])]]);
@@ -167,7 +218,7 @@ test('cards show divisions, separate goalie fields, real zero, missing and unava
   get('favorite-name').value = 'Renamed preview team';
   get('club-schedule').value = 'https://example.org/team/2';
   get('edit-favorite').trigger('submit');
-  assert.match(words(get('favorite-list')), /Renamed preview team Club schedule/);
+  assert.match(words(get('favorite-list')), /Renamed preview team U12 Club schedule/);
   assert.equal(JSON.parse(storage.get('icemicetv.web.score-teams.v1'))[0].clubScheduleURL,'https://example.org/team/2/games');
 });
 

@@ -191,7 +191,7 @@ function goalieLines(box, game) {
   return lines;
 }
 
-function gameLine(game, final, division, favorite) {
+function gameLine(game, final, division, favorite, competition) {
   const row = node('div', '', 'game-row');
   const detail = node('div');
   const result = node('div', '', 'game-result');
@@ -200,7 +200,7 @@ function gameLine(game, final, division, favorite) {
     (game.state === 'live' ? 'Live · ' : '') + (opponent ? 'vs. ' + opponent : game.away + ' at ' + game.home);
   const date = Date.parse(game.time), divisions = [...new Set([game.awayDivision, game.homeDivision].filter(Boolean))];
   const time = Number.isFinite(date) ? new Date(date).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) : 'Time TBD';
-  detail.append(node('strong', score), node('small', [final && (divisions.join(', ') || division), time,
+  detail.append(node('strong', score), node('small', [final && (divisions.join(', ') || division), time, final && competition,
     game.location || (!final && 'Rink TBD'), !final && game.sheet].filter(Boolean).join(' · ')));
   const official = link(final ? 'Box score' : 'View on GameSheet ↗',
     'https://gamesheetstats.com/seasons/' + game.season + '/games/' + game.id);
@@ -235,23 +235,83 @@ function gameSection(title) {
   content.append(node('p','Loading…')); group.append(node('h4',title),content);
   return {group,content};
 }
-function teamWidget(registration) {
-  const section = node('div','','team-widget');
-  const source = new URL('https://gamesheetstats.com/seasons/' + registration.season + '/ticker');
-  source.searchParams.set('filter[team]', registration.team);
-  const games = new URL(source.href.replace('/ticker?', '/games?'));
-  const frame = node('iframe');
-  frame.title = registration.name + ' · ' + registration.event + ' schedule and results';
-  frame.loading = 'lazy';
-  frame.src = source.href;
-  section.append(link(registration.event + ' · Open team schedule and box scores ↗', games.href), frame);
-  return section;
+const tickerKey = 'icemicetv.web.score-tickers.v1';
+let tickerPreferences = {};
+try { tickerPreferences = JSON.parse(localStorage.getItem(tickerKey)) || {}; } catch {}
+if (typeof tickerPreferences !== 'object' || Array.isArray(tickerPreferences)) tickerPreferences = {};
+function teamTicker(favorite) {
+  const identity = globalThis.IceMiceRinkResolver.identity(favorite);
+  const saved = tickerPreferences[identity];
+  const registrations = favorite.registrations;
+  let registration = registrations.find(r => idOf(r) === saved?.registration) || registrations[0];
+  let expanded = saved?.expanded === true;
+  let interacted = typeof saved?.expanded === 'boolean';
+  const section = node('section','','team-widget');
+  section.setAttribute('aria-label','Official GameSheet score ticker for ' + favorite.name);
+  const controls = node('div','','ticker-controls');
+  const body = node('div','','ticker-frame');
+  const status = node('small','','ticker-status'); status.setAttribute('role','status');
+  const label = node('label','Ticker competition ');
+  const selector = node('select');
+  const official = link('Official schedule and box scores ↗', '');
+  const retry = action('Retry ticker', () => loadFrame());
+  const toggle = action('', () => { interacted = true; expanded = !expanded; save(); update(); });
+  const frameURL = page => {
+    const url = new URL('https://gamesheetstats.com/seasons/' + registration.season + '/' + page);
+    url.searchParams.set('filter[team]',registration.team);
+    return url.href;
+  };
+  function save() {
+    tickerPreferences[identity] = {expanded, registration:idOf(registration)};
+    try { localStorage.setItem(tickerKey,JSON.stringify(tickerPreferences)); } catch {}
+  }
+  function loadFrame() {
+    if (!expanded) return;
+    const frame = node('iframe');
+    frame.title = registration.name + ' · ' + registration.event + ' official GameSheet score ticker';
+    frame.loading = 'lazy';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.addEventListener('error', () => {
+      if (body.children[0] === frame) status.textContent = 'Ticker unavailable. Retry or open the official schedule.';
+    });
+    // A cross-origin iframe load event cannot verify its contents or HTTP status.
+    status.textContent = 'If the ticker does not load, retry or open the official schedule.';
+    frame.src = frameURL('ticker');
+    body.replaceChildren(frame);
+  }
+  function update() {
+    toggle.textContent = expanded ? 'Hide score ticker' : 'Show score ticker';
+    toggle.setAttribute('aria-expanded',String(expanded));
+    official.href = frameURL('games');
+    label.hidden = !expanded || registrations.length < 2;
+    body.hidden = retry.hidden = status.hidden = !expanded;
+    if (expanded) loadFrame();
+    else body.replaceChildren();
+  }
+  selector.replaceChildren(...registrations.map(r => new Option(r.event + (r.division ? ' · ' + r.division : ''),
+    idOf(r),false,idOf(r) === idOf(registration))));
+  selector.addEventListener('change', () => {
+    const choice = registrations.find(r => idOf(r) === selector.value);
+    if (choice) { registration = choice; save(); update(); }
+  });
+  label.append(selector); controls.append(toggle,label,official,retry); section.append(controls,body,status);
+  update();
+  return {section, showIfMissing(missing) {
+    if (interacted || expanded) return;
+    const fallback = missing[0];
+    if (fallback && !saved?.registration) {
+      registration = fallback;
+      selector.value = idOf(fallback);
+    }
+    expanded = true; update();
+  }};
 }
 function favoriteCard(favorite, showActions = true) {
   const card = node('article','','favorite-card');
   const first = favorite.registrations[0];
   const header = node('div','','card-head'), identity = node('div','','identity');
   identity.append(node('h3',favorite.name));
+  if (first.division && !normal(favorite.name).includes(normal(first.division))) identity.append(node('p',first.division));
   header.append(identity);
   if (showActions) {
     const controls = node('div','','actions');
@@ -272,6 +332,8 @@ function favoriteCard(favorite, showActions = true) {
   const upcoming = gameSection('Next scheduled game'), recent = gameSection('Recent finals');
   if (showActions) card.append(header);
   card.append(upcoming.group,recent.group);
+  const ticker = showActions ? teamTicker(favorite) : null;
+  if (ticker) card.append(ticker.section);
   Promise.allSettled(favorite.registrations.map(r => data('/api/team/' + r.season + '/' + r.team))).then(results => {
     const boards = results.filter(r => r.status === 'fulfilled' && Array.isArray(r.value?.finals)).map(r => r.value);
     const {game:next, conflict} = globalThis.IceMiceRinkResolver.nextFixture(boards.map(b => b.next));
@@ -281,11 +343,16 @@ function favoriteCard(favorite, showActions = true) {
       results[i].status !== 'fulfilled' || !Array.isArray(results[i].value?.finals));
     upcoming.content.replaceChildren(conflict ? node('p','The schedules list different games at the same time.') : next ? gameLine(next,false,undefined,favorite) :
       node('p',missing.length ? 'Schedule unavailable. Check the official schedule or try Reload.' : 'No upcoming game listed.'));
-    recent.content.replaceChildren(...(finals.length ? finals.map(g => gameLine(g,true,
-      favorite.registrations.find(r => r.season === g.season)?.division)) :
+    recent.content.replaceChildren(...(finals.length ? finals.map(g => {
+      const registration = favorite.registrations.find(r => r.season === g.season);
+      return gameLine(g,true,registration?.division,favorite,registration?.event);
+    }) :
       [node('p',missing.length ? 'Finals unavailable here. Open GameSheet or try Reload.' : 'No completed games listed.')]));
     if (boards.length && missing.length) recent.content.append(node('p','One or more linked competitions could not be loaded.'));
-    if (showActions) for (const registration of missing) recent.content.append(teamWidget(registration));
+    if (missing.length) {
+      if (!boards.length) recent.content.append(node('p','Detailed statistics unavailable. Use the official GameSheet links.'));
+      ticker?.showIfMissing(missing);
+    }
   });
   return card;
 }

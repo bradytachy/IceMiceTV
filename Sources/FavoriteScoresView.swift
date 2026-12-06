@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 /// An editable team or league bookmark. Only the model's validated public score link is stored.
 final class ScoreFavoriteEditor: NSObject, NSTextFieldDelegate {
@@ -178,12 +179,160 @@ private final class FavoriteList: NSStackView {
     override var isFlipped: Bool { true }
 }
 
+/// Uses the official GameSheet page without reading or modifying its contents.
+private final class FavoriteScoreTicker: NSStackView, WKNavigationDelegate, WKUIDelegate {
+    private static let key = "scores.tickers.v1"
+    private let favoriteID: String
+    private let defaults: UserDefaults
+    private let entries: [ScoreFavorite.TickerEntry]
+    private let openOfficial: (URL) -> Void
+    private var web: WKWebView?
+    private let requestTicker: (WKWebView, URL) -> Void
+    private var expanded: Bool
+    private var hasPreference: Bool
+    private var index: Int
+    private let selector = NSPopUpButton()
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private lazy var toggle = FavoriteScoreButton("Show score ticker") { [weak self] in
+        guard let self else { return }
+        self.expanded.toggle(); self.save(); self.update()
+    }
+    private lazy var retry = FavoriteScoreButton("Retry ticker") { [weak self] in self?.loadFrame() }
+
+    init(favoriteID: String, defaults: UserDefaults, entries: [ScoreFavorite.TickerEntry], openOfficial: @escaping (URL) -> Void,
+         requestTicker: @escaping (WKWebView, URL) -> Void) {
+        self.favoriteID = favoriteID
+        self.defaults = defaults
+        self.entries = entries
+        self.openOfficial = openOfficial
+        self.requestTicker = requestTicker
+        let saved = (defaults.dictionary(forKey: Self.key)?[favoriteID] as? [String: Any]) ?? [:]
+        expanded = saved["expanded"] as? Bool ?? false
+        hasPreference = saved["expanded"] is Bool
+        index = entries.firstIndex { $0.key == saved["registration"] as? String } ?? 0
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 5
+        selector.addItems(withTitles: entries.map(\.title))
+        selector.selectItem(at: index)
+        selector.target = self
+        selector.action = #selector(changeCompetition)
+        selector.setAccessibilityLabel("Ticker competition")
+        selector.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let official = FavoriteScoreButton("Official schedule and box scores ↗") { [weak self] in
+            guard let self else { return }
+            self.openOfficial(self.entries[self.index].gamesURL)
+        }
+        let controls = NSStackView(views: [toggle, selector, official, retry, NSView()])
+        controls.spacing = 6
+        addArrangedSubview(controls)
+        controls.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = .secondaryLabelColor
+        addArrangedSubview(status)
+        status.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        update()
+    }
+
+    required init?(coder: NSCoder) { fatalError("FavoriteScoreTicker is created programmatically") }
+
+    private func save() {
+        hasPreference = true
+        var stored = defaults.dictionary(forKey: Self.key) ?? [:]
+        stored[favoriteID] = ["expanded":expanded, "registration":entries[index].key]
+        defaults.set(stored, forKey: Self.key)
+    }
+
+    @objc private func changeCompetition() {
+        guard entries.indices.contains(selector.indexOfSelectedItem) else { return }
+        index = selector.indexOfSelectedItem
+        save(); update()
+    }
+
+    func showIfDetailsUnavailable() {
+        guard !hasPreference, !expanded else { return }
+        expanded = true; update()
+    }
+
+    private func update() {
+        toggle.title = expanded ? "Hide score ticker" : "Show score ticker"
+        selector.isHidden = !expanded || entries.count < 2
+        retry.isHidden = !expanded
+        status.isHidden = !expanded
+        if expanded { loadFrame() }
+        else { stop() }
+    }
+
+    func stop() {
+        if let web {
+            web.navigationDelegate = nil
+            web.uiDelegate = nil
+            web.stopLoading()
+            removeArrangedSubview(web)
+            web.removeFromSuperview()
+        }
+        web = nil
+    }
+
+    private func loadFrame() {
+        guard expanded else { return }
+        stop()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.setAccessibilityLabel("Official GameSheet score ticker")
+        web = view
+        addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        view.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        status.stringValue = "Loading official score ticker…"
+        requestTicker(view, entries[index].url)
+    }
+
+    private func failed() { status.stringValue = "Ticker unavailable. Retry or open the official schedule." }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
+        if action.targetFrame?.isMainFrame == true, url == entries[index].url { decisionHandler(.allow); return }
+        if action.targetFrame == nil { decisionHandler(.allow); return }
+        if action.navigationType == .linkActivated,
+           let page = GameSheetScores.destination(for: url) { openOfficial(page) }
+        else { failed() }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if action.targetFrame == nil, let url = action.request.url, let page = GameSheetScores.destination(for: url) {
+            openOfficial(page)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            failed(); decisionHandler(.cancel)
+        } else { decisionHandler(.allow) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { status.stringValue = "If the ticker does not load, retry or open the official schedule." }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed() }
+}
+
 /// NSBox draws an adaptive background in both light and dark system appearances.
 private final class FavoriteScoreCard: NSBox {
     let rows = NSStackView()
     let nextGame = NSStackView()
+    private(set) var ticker: FavoriteScoreTicker?
 
-    init(favorite: ScoreFavorite, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void, registrations: @escaping () -> Void, edit: @escaping () -> Void) {
+    init(favorite: ScoreFavorite, defaults: UserDefaults, allGames: @escaping () -> Void, openClub: @escaping (URL) -> Void,
+         requestTicker: @escaping (WKWebView, URL) -> Void, registrations: @escaping () -> Void, edit: @escaping () -> Void) {
         super.init(frame: .zero)
         boxType = .custom
         titlePosition = .noTitle
@@ -248,6 +397,14 @@ private final class FavoriteScoreCard: NSBox {
             body.setCustomSpacing(14, after: nextGame)
         }
         section("Recent finals", rows)
+        if !favorite.tickerEntries.isEmpty {
+            let ticker = FavoriteScoreTicker(favoriteID: favorite.id, defaults: defaults, entries: favorite.tickerEntries,
+                                             openOfficial: openClub, requestTicker: requestTicker)
+            self.ticker = ticker
+            body.setCustomSpacing(10, after: rows)
+            body.addArrangedSubview(ticker)
+            ticker.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+        }
         let content = contentView!
         for view in [header, divider, body] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -288,6 +445,7 @@ final class FavoriteScoresView: NSView {
     private let scheduledRinks: ScheduledRinkResolver?
     private let openURL: (URL) -> Void
     private let openClub: (URL) -> Void
+    private let requestTicker: (WKWebView, URL) -> Void
     private let list = FavoriteList()
     private let scroll = NSScrollView()
     private var pending: [Task<Void, Never>] = []
@@ -299,6 +457,7 @@ final class FavoriteScoresView: NSView {
          loadSchedule: @escaping LoadSchedule = { try await WatchSchedules.games($0, $1) },
          goalieLines: @escaping @MainActor (GameSheetFinals.Row) async throws -> [String] = GameSheetGoalies.lines,
          openClub: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         requestTicker: @escaping (WKWebView, URL) -> Void = { view, url in view.load(URLRequest(url: url, timeoutInterval: 15)) },
          openURL: @escaping (URL) -> Void, searchDirectory: @escaping (String) -> Void) {
         self.store = store
         self.loadFinals = loadFinals
@@ -307,6 +466,7 @@ final class FavoriteScoresView: NSView {
         self.scheduledRinks = scheduledRinks
         self.openURL = openURL
         self.openClub = openClub
+        self.requestTicker = requestTicker
         super.init(frame: .zero)
 
         let heading = NSTextField(labelWithString: "Scores")
@@ -359,6 +519,11 @@ final class FavoriteScoresView: NSView {
         registrationCheck?.cancel()
         pending.forEach { $0.cancel() }
         pending.removeAll()
+        stopTickers()
+    }
+
+    private func stopTickers() {
+        for case let card as FavoriteScoreCard in list.arrangedSubviews { card.ticker?.stop() }
     }
 
     func addFavorite(link: URL?) { edit(nil, link: link) }
@@ -504,6 +669,7 @@ final class FavoriteScoresView: NSView {
         guard active else { return }
         pending.forEach { $0.cancel() }
         pending.removeAll()
+        stopTickers()
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var finals: [Target] = [], schedules: [Target] = []
         let favorites = store.all
@@ -514,8 +680,8 @@ final class FavoriteScoresView: NSView {
             heading.font = .systemFont(ofSize: 16, weight: .semibold)
             list.addArrangedSubview(heading)
             for favorite in members {
-                let card = FavoriteScoreCard(favorite: favorite, allGames: { [weak self] in self?.showGames(favorite) },
-                                             openClub: openClub, registrations: { [weak self] in self?.manage(favorite) },
+                let card = FavoriteScoreCard(favorite: favorite, defaults: store.defaults, allGames: { [weak self] in self?.showGames(favorite) },
+                                             openClub: openClub, requestTicker: requestTicker, registrations: { [weak self] in self?.manage(favorite) },
                                              edit: { [weak self] in self?.edit(favorite, link: nil) })
                 list.addArrangedSubview(card)
                 card.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
@@ -530,8 +696,14 @@ final class FavoriteScoresView: NSView {
 
         guard !finals.isEmpty else { return }
         pending.append(Self.load(finals, fetch: loadFinals) { [weak self] target, result in
-            if let result, !result.isEmpty { self?.display(result, in: target.rows) }
-            else { Self.status(result == nil ? "Scores unavailable. Try Reload or open All Games." : "No completed games yet.", in: target.rows) }
+            if let result, !result.isEmpty { self?.display(result, favorite: target.favorite, in: target.rows) }
+            else {
+                Self.status(result == nil ? "Detailed statistics unavailable. Try Reload or open All Games." : "No completed games yet.", in: target.rows)
+                if result == nil {
+                    let card = self?.list.arrangedSubviews.compactMap { $0 as? FavoriteScoreCard }.first { $0.rows === target.rows }
+                    card?.ticker?.showIfDetailsUnavailable()
+                }
+            }
         })
         if !schedules.isEmpty {
             let now = Date()
@@ -619,7 +791,7 @@ final class FavoriteScoresView: NSView {
         line.toolTip = "\(favorite.name) \(title.stringValue) · \(metadata.stringValue)"
     }
 
-    private func display(_ games: [GameSheetFinals.Row], in rows: NSStackView) {
+    private func display(_ games: [GameSheetFinals.Row], favorite: ScoreFavorite, in rows: NSStackView) {
         if games.contains(where: { $0.partialHistory }) {
             Self.status("One or more linked competitions could not be loaded.", in: rows)
         }
@@ -629,7 +801,9 @@ final class FavoriteScoresView: NSView {
             let away = sameDivision || game.awayDivision.isEmpty ? game.away : "\(game.away) (\(game.awayDivision))"
             let home = sameDivision || game.homeDivision.isEmpty ? game.home : "\(game.home) (\(game.homeDivision))"
             let title = "\(away) \(game.awayScore) – \(game.homeScore) \(home)"
-            let details = [sameDivision ? game.homeDivision : "", game.date]
+            let season = URL(string: game.url)?.pathComponents.dropFirst(2).first
+            let competition = season.flatMap { season in favorite.additional.first { String($0.season) == season }?.title ?? "Season " + season }
+            let details = [sameDivision ? game.homeDivision : "", game.date, competition ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
             let line = [title, details].filter { !$0.isEmpty }.joined(separator: " · ")
             let score = NSTextField(labelWithString: title)

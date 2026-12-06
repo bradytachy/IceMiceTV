@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 @main struct FavoriteScoresViewChecks {
     @MainActor static func main() {
@@ -12,6 +13,7 @@ import AppKit
         var scheduleRequests = 0
         var asOf = Date()
         var opened: [URL] = []
+        var tickers: [URL] = []
         var searched = false
         let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         let catalog = try! Data(contentsOf: resources.appendingPathComponent("data/catalog.js"))
@@ -24,7 +26,8 @@ import AppKit
             asOf = now
             scheduleRequests += 1
             return try await withCheckedThrowingContinuation { schedule = $0 }
-        }, openClub: { opened.append($0) }, openURL: { opened.append($0) }, searchDirectory: { _ in searched = true })
+        }, openClub: { opened.append($0) }, requestTicker: { _, url in tickers.append(url) },
+           openURL: { opened.append($0) }, searchDirectory: { _ in searched = true })
         func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
         func button(_ title: String) -> NSButton? {
             descendants(view).compactMap { $0 as? NSButton }.first { $0.title == title }
@@ -80,6 +83,10 @@ import AppKit
         view.finishEditing(teamEditor, original: nil, response: .alertFirstButtonReturn)
         let team = store.all[1]
         precondition(team.kind == .team && team.gamesURL.absoluteString.contains("team%5D=7") && changes == 2)
+        var linked = team
+        linked.additional = [ScoreFavorite.Registration(url: URL(string: "https://gamesheetstats.com/seasons/222/teams/33")!, title: "Example second cup")!]
+        precondition(linked.tickerEntries.map { $0.url.path } == ["/seasons/12345/ticker", "/seasons/222/ticker"])
+        precondition(linked.tickerEntries.last?.title == "Example second cup" && league.tickerEntries.isEmpty)
         view.activate()
         until { pending.count == 2 && schedule != nil }
         let savedEditor = ScoreFavoriteEditor(favorite: team, page: nil)
@@ -98,6 +105,18 @@ import AppKit
         let title = "SHAW 0 – 7 Sun Prairie"
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
         until { labels().contains(title) }
+        precondition(tickers.isEmpty)
+        button("Show score ticker")!.performClick(nil)
+        precondition(tickers.last?.path == "/seasons/12345/ticker" && tickers.last?.query?.contains("=7") == true)
+        precondition(descendants(view).compactMap { $0 as? WKWebView }.count == 1 && labels().contains(title))
+        button("Retry ticker")!.performClick(nil)
+        precondition(tickers.count == 2 && descendants(view).compactMap { $0 as? WKWebView }.count == 1)
+        button("Official schedule and box scores ↗")!.performClick(nil)
+        precondition(opened.last?.path == "/seasons/12345/games")
+        button("Hide score ticker")!.performClick(nil)
+        precondition(descendants(view).compactMap { $0 as? WKWebView }.isEmpty)
+        let preference = defaults.dictionary(forKey: "scores.tickers.v1")?[team.id] as? [String: Any]
+        precondition(preference?["expanded"] as? Bool == false)
         precondition(labels().contains("Next scheduled game") && labels().contains("Recent finals") && labels().contains("Checking schedule…"))
         var watchRequests: [(String, ScheduledTeamGame, Int)] = []
         view.watchGame = { watchRequests.append(($0.id, $1, $2)) }
@@ -116,13 +135,13 @@ import AppKit
         precondition(scheduleRequests == 1, "Watch should receive the already displayed fixture")
         precondition(labels().contains("Favorite teams") && labels().contains("Favorite leagues and tournaments"))
         precondition(labels().contains("Spring Cup") && labels().contains("SHAW") && labels().contains("Pee Wee"))
-        precondition(labels().contains("Pee Wee · Dec 5, 2026"))
+        precondition(labels().contains { $0.hasPrefix("Pee Wee · Dec 5, 2026 · Season ") })
         let detail = button("Box score")!
         precondition(detail.accessibilityLabel()?.contains(title) == true)
         detail.performClick(nil)
         precondition(opened.last?.absoluteString == url)
         pending.removeValue(forKey: "Spring Cup")!.resume(throwing: URLError(.cannotConnectToHost))
-        until { labels().contains("Scores unavailable. Try Reload or open All Games.") }
+        until { labels().contains("Detailed statistics unavailable. Try Reload or open All Games.") }
         view.layoutSubtreeIfNeeded()
         let scroll = descendants(view).compactMap { $0 as? NSScrollView }.first!
         precondition(scroll.documentView!.frame.width > 600 && scroll.documentView!.frame.height > 40)
@@ -204,6 +223,6 @@ import AppKit
         last.scrollToVisible(last.bounds)
         precondition(document.visibleRect.intersects(lastFrame))
         many.deactivate()
-        print("PASS · Empty favorites, add/edit/remove, saved teams and leagues, box scores, spacious responsive cards, scrolling and canceled results.")
+        print("PASS · Favorites, box scores, ticker lifecycle and preferences, responsive cards, scrolling and canceled results.")
     }
 }

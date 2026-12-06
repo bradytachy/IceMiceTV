@@ -116,6 +116,30 @@ struct ScoreFavorite: Equatable, Identifiable {
         return page.url!
     }
 
+    struct TickerEntry {
+        let key: String
+        let title: String
+        let url: URL
+
+        var gamesURL: URL {
+            var page = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            page.path = page.path.replacingOccurrences(of: "/ticker", with: "/games")
+            return page.url!
+        }
+    }
+
+    var tickerEntries: [TickerEntry] {
+        guard kind == .team else { return [] }
+        return sources.compactMap { registration in
+            guard registration.scope == .seasons, let team = registration.teamID else { return nil }
+            let key = registration.id
+            var page = URLComponents(string: "https://gamesheetstats.com/seasons/\(registration.scopeID)/ticker")!
+            page.queryItems = [URLQueryItem(name: "filter[team]", value: String(team))]
+            let title = additional.first(where: { $0.id == key })?.title ?? "Primary registration · Season \(registration.scopeID)"
+            return TickerEntry(key: key, title: title, url: page.url!)
+        }
+    }
+
     private struct FinalIdentity: Hashable { let time: Date, opponent: String, scored: Int, allowed: Int }
 
     func recent() async throws -> [GameSheetFinals.Row] {

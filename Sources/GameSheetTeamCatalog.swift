@@ -226,7 +226,7 @@ enum CatalogMatch {
                     words.remove(at: index)
                 }
             }
-            guard words.contains(where: { $0.count > 1 }) else { return nil }
+            guard age != nil && words.isEmpty || words.contains(where: { $0.count > 1 }) else { return nil }
             self.words = words
             self.grade = grade
         }
@@ -239,7 +239,7 @@ enum CatalogMatch {
                 else if word.count < 2 || !team.contains(where: { $0.hasPrefix(word) }) { return nil }
             }
             // A club name must match the team itself. A venue or tournament title cannot supply it.
-            var rank = team == words ? 100 : (exact == words.count ? 75 : 40)
+            var rank = words.isEmpty ? 0 : team == words ? 100 : (exact == words.count ? 75 : 40)
             guard let age else { return rank }
             let div = CatalogMatch.tokens(division)
             let ages = Set(div.filter(CatalogMatch.isAge) + team.filter(CatalogMatch.isAge))
