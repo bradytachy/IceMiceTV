@@ -8,6 +8,8 @@ Open the [browser edition](https://icemicetv.bradytachy.com/) and use the same G
 
 ## Preview locally without publishing
 
+On a Scores card, choose **Watch on Rink A** or **Watch on Rink B** for the next or live game. Watch suggests catalog matches from the published venue and sheet; confirm before changing your selection. If the venue is known but the schedule does not specify a sheet, you can remember a choice for that favorite and venue. A published sheet takes precedence. Use **Search all rinks** if a match is missing or ambiguous. Confirming changes the selected rink's official player link; it does not start or control external video.
+
 Run `node Web/preview.mjs --demo` from the repository root, then open `http://127.0.0.1:8742/`. This loopback-only preview uses the bundled Guide and synthetic teams and games. Omit `--demo` for an unseeded preview with upstream feeds disabled, or give another port with `--port=8743`. Browser storage is separate per origin and port; the demonstration seeds an empty profile only. Stop with Control-C.
 
 ## Publish on the domain

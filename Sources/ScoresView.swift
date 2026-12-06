@@ -7,10 +7,13 @@ final class ScoresView: NSView, WKNavigationDelegate, NSTextFieldDelegate {
     private var browser: WKWebView?
     private let content = NSView()
     private let toolbar = NSStackView()
-    private lazy var rinkScores = RinkScoresView(goalieLines: GameSheetGoalies.lines) { [weak self] url in self?.load(url) }
+    private lazy var rinkScores = RinkScoresView(links: RinkTeamLinks(defaults: store.defaults), goalieLines: GameSheetGoalies.lines) { [weak self] url in self?.load(url) }
     private lazy var rinkWidth = rinkScores.widthAnchor.constraint(equalTo: widthAnchor)
     private let store: ScoreFavorites
     private let scheduledRinks: ScheduledRinkResolver?
+    var watchGame: ((ScoreFavorite, ScheduledTeamGame, Int) -> Void)? {
+        didSet { favorites.watchGame = watchGame }
+    }
     private lazy var favorites = FavoriteScoresView(store: store, scheduledRinks: scheduledRinks, openURL: { [weak self] url in
         self?.load(url)
     }, searchDirectory: { [weak self] _ in self?.openDirectory() })

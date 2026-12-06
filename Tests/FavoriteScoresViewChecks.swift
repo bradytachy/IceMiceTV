@@ -99,6 +99,8 @@ import AppKit
         pending.removeValue(forKey: "SHAW")!.resume(returning: [game])
         until { labels().contains(title) }
         precondition(labels().contains("Next scheduled game") && labels().contains("Recent finals") && labels().contains("Checking schedule…"))
+        var watchRequests: [(String, ScheduledTeamGame, Int)] = []
+        view.watchGame = { watchRequests.append(($0.id, $1, $2)) }
         let next = ScheduledTeamGame(id: "cup-game", opponent: "Bears", startsAt: asOf.addingTimeInterval(3600),
                                      location: "Sun Prarie", address: "Sun Prairie WI", status: .scheduled, sourceURL: URL(string: url))
         schedule!.resume(returning: [next])
@@ -108,6 +110,10 @@ import AppKit
         precondition(labels().contains { $0.contains("Sun Prairie Ice Arena") && $0.contains("Sheet TBD") && $0.contains(zone) })
         button("View on GameSheet")!.performClick(nil)
         precondition(opened.last?.absoluteString == url && scheduleRequests == 1)
+        button("Watch on Rink A")!.performClick(nil)
+        button("Watch on Rink B")!.performClick(nil)
+        precondition(watchRequests.map { $0.2 } == [0, 1] && watchRequests.allSatisfy { $0.0 == team.id && $0.1 == next })
+        precondition(scheduleRequests == 1, "Watch should receive the already displayed fixture")
         precondition(labels().contains("Favorite teams") && labels().contains("Favorite leagues and tournaments"))
         precondition(labels().contains("Spring Cup") && labels().contains("SHAW") && labels().contains("Pee Wee"))
         precondition(labels().contains("Pee Wee · Dec 5, 2026"))

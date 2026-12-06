@@ -22,7 +22,7 @@ function gameRow(row, season, team) {
   if (final && (awayGoals === null || homeGoals === null)) return null;
   return {season, id, state: final ? 'final' : live ? 'live' : 'scheduled', time: row.timeStampZulu,
     location: typeof row.location === 'string' ? row.location : '', away: row.visitor.title, home: row.home.title,
-    sheet: publishedText(row.sheet), awayDivision: publishedText(row.visitor.division?.title),
+    sheet: publishedText(row.sheet), address: publishedText(row.address), awayDivision: publishedText(row.visitor.division?.title),
     homeDivision: publishedText(row.home.division?.title), favoriteSide: integer(row.visitor.id) === team ? 'away' : 'home',
     awayGoals, homeGoals};
 }

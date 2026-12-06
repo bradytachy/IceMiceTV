@@ -11,6 +11,7 @@ struct ScheduledTeamGame: Equatable {
     /// Bounds of the venue-local calendar day when an organizer has not published a kickoff time.
     var scheduledDay: DateInterval? = nil
     var sourceURL: URL? = nil
+    var sheet: String? = nil
 
     func displayTime(in zone: TimeZone) -> String? {
         guard let date = startsAt ?? scheduledDay?.start else { return nil }
@@ -183,7 +184,8 @@ enum GameSheetTeamSchedule {
                 }
                 let game = ScheduledTeamGame(id: "\(season)/\(gameID)", opponent: opponent.name, startsAt: starts,
                     location: (row["location"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    address: nil, status: state, sourceURL: URL(string: "https://gamesheetstats.com/seasons/\(season)/games/\(gameID)"))
+                    address: row["address"] as? String, status: state,
+                    sourceURL: URL(string: "https://gamesheetstats.com/seasons/\(season)/games/\(gameID)"), sheet: row["sheet"] as? String)
                 if selectable, !eligible(game, now: now) { continue }
                 registrations.insert(side.id)
                 if registrations.count > 1 { throw LookupError.ambiguousTeam }

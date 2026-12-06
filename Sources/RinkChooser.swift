@@ -18,6 +18,7 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
             let save: (Int?) -> Void
         }
         var sheetPreference: SheetPreference? = nil
+        var search = ""
     }
 
     private let surfaces: [Surface]
@@ -164,10 +165,10 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
         let size = team == nil ? NSSize(width: 410, height: 316) : NSSize(width: 440, height: 390)
         preferredContentSize = size
         view.setFrameSize(size)
-        search.stringValue = ""
+        search.stringValue = team?.search ?? ""
         search.isEnabled = !loading
         table.isEnabled = !loading
-        searchAll.isHidden = suggestedIDs == nil
+        searchAll.isHidden = suggestedIDs == nil && search.stringValue.isEmpty
         stop.isHidden = team != nil
         play.title = pane == 0 ? "Play on A" : "Play on B"
         stop.isEnabled = team == nil && selected != nil
@@ -192,9 +193,12 @@ final class RinkChooser: NSViewController, NSTableViewDataSource, NSTableViewDel
     func controlTextDidChange(_ notification: Notification) { filter(preferred: nil) }
 
     private func filter(preferred: Int?) {
-        let terms = Self.normalize(search.stringValue).split(whereSeparator: { $0.isWhitespace })
+        let terms = Self.normalize(search.stringValue).split { !$0.isLetter && !$0.isNumber }
+        // The supplied label describes verified candidates; their player labels needn't use
+        // the same spelling. Subsequent edits filter normally.
+        let seeded = teamContext != nil && search.stringValue == teamContext?.search && suggestedIDs != nil
         rows = loading ? [] : surfaces.indices.filter { index in
-            (suggestedIDs?.contains(surfaces[index].id) ?? true) && terms.allSatisfy { searchKeys[index].contains($0) }
+            (suggestedIDs?.contains(surfaces[index].id) ?? true) && (seeded || terms.allSatisfy { searchKeys[index].contains($0) })
         }
         search.placeholderString = suggestedIDs == nil ? "Search venues, surfaces or cities" : "Search suggested surfaces"
         let unit = suggestedIDs == nil ? "surface" : "suggested surface"

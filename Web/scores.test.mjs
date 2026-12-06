@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const script = await readFile(new URL('./public/scores.js', import.meta.url), 'utf8');
+const resolver = await readFile(new URL('./public/rink-resolver.js', import.meta.url), 'utf8');
 const html = await readFile(new URL('./public/scores.html', import.meta.url), 'utf8');
 const events = [{id: 17096, title: 'Sun Prairie', teams: [{name: 'SHAW', division: 'Pee Wee', id: 604602}]},
   {id: 16881, title: 'New Richmond', teams: [{name: 'SHAW', division: 'Squirt B', id: 602127}]}];
@@ -22,7 +23,7 @@ async function browser({search = '', data = events, storage = new Map(), scores}
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const get = name => { assert.ok(elements.has(name), name); return elements.get(name); };
   const recorded = [];
-  await vm.runInNewContext('(async () => {' + script + '\n})()', {
+  await vm.runInNewContext(resolver + '\n(async () => {' + script + '\n})()', {
     document: {body: {dataset: {directory: '/r/v1.5.0/teams.json'}}, getElementById: get, createElement: () => new Element()},
     Option: class { constructor(text, value, unused, selected) { Object.assign(this, {text, value, selected}); } },
     fetch: async path => path.startsWith('/api/') && scores ? scores(path) :
@@ -78,7 +79,7 @@ test('cards show divisions, separate goalie fields, real zero, missing and unava
     registrations:[{season:1,team:2,name:'Preview team',division:'U12',event:'Preview competition'}]}])]]);
   const base = {season:1,time:'2026-12-02T20:00:00Z',away:'Preview team',home:'Preview opponent',favoriteSide:'away',awayGoals:1,homeGoals:0};
   const {get} = await browser({storage,scores:async path => {
-    if (path.startsWith('/api/team')) return Response.json({next:{...base,id:4,location:'Preview arena',sheet:'Sheet 2'},
+    if (path.startsWith('/api/team')) return Response.json({next:{...base,id:4,state:'scheduled',location:'Preview arena',sheet:'Sheet 2'},
       finals:[1,2,3].map(id => ({...base,id}))});
     if (path.endsWith('/1')) return Response.json({away:{shots:1,saves:2,periods:[1,0,0],goalies:[
       {name:'Goalie 1',against:2,saves:2,goals:0,minutes:'36:00',decision:'W',on:'12:00 1ST',off:'00:00 3RD'}]},home:{shots:2,periods:[1,1,0]}});
@@ -88,6 +89,10 @@ test('cards show divisions, separate goalie fields, real zero, missing and unava
   await new Promise(resolve => setImmediate(resolve));
   const words = element => [element.textContent, ...element.children.map(words)].filter(Boolean).join(' ');
   const card = get('favorite-list').children[0], output = words(card);
+  const links = element => [element.href, ...element.children.flatMap(links)].filter(Boolean);
+  const handoffs = links(card).filter(href => href.startsWith('/watch?')).map(href => new URL(href, 'https://example.test').searchParams);
+  assert.deepEqual(handoffs.map(q => [q.get('pane'),q.get('rink'),q.get('sheet'),q.get('team')]),
+    [['A','Preview arena','Sheet 2','1/2'],['B','Preview arena','Sheet 2','1/2']]);
   for (const value of ['Preview arena · Sheet 2','U12','Box score','Shots on goal · for 1 · against 2',
     'Team saves · 2 of 2 (100.0%)','Shots by period','Goals against 0','Minutes 36:00','Decision W',
     'On 12:00 1ST','Off 00:00 3RD','No shot or goalie stats were published','Shot and goalie stats unavailable']) {

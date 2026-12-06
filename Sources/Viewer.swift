@@ -34,7 +34,8 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     private var labels: [NSTextField] = []
     private var playbackStore: WKWebsiteDataStore!
     private let world = WKContentWorld.world(name: "IceMiceTV Viewer")
-    private let privatePrefs = UserDefaults(suiteName: "org.icemicetv.viewer.preferences")!
+    private let privatePrefs = UserDefaults(suiteName: CommandLine.arguments.contains("--isolated-preferences") ?
+        "org.icemicetv.viewer.test.preferences" : "org.icemicetv.viewer.preferences")!
     private lazy var scoreFavorites = ScoreFavorites(defaults: privatePrefs)
     private var surfaces: [Surface] = []
     private lazy var scheduledRinks = ScheduledRinkResolver(surfaces: surfaces)
@@ -304,7 +305,12 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         if index != 1 && rinkPopover.isShown { closeRinkChooser() }
         if index == 2 {
             let scores = scoresTab.view as? ScoresView ?? ScoresView(store: scoreFavorites, scheduledRinks: scheduledRinks)
-            if scoresTab.view !== scores { scoresTab.view = scores }
+            if scoresTab.view !== scores {
+                scores.watchGame = { [weak self] favorite, game, pane in
+                    self?.chooseScheduledGame(favorite, game: game, pane: pane)
+                }
+                scoresTab.view = scores
+            }
             if let scoresRink {
                 scores.openRink(flow.targets.map { id in id.flatMap { byID[$0] } }, pane: scoresRink)
             } else if let favorite {
@@ -478,13 +484,26 @@ final class Viewer: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
         showRinkChooser(at: sender)
     }
 
+    private func watchLookup() -> WatchScheduleLookup {
+        if let scheduleLookup { return scheduleLookup }
+        let lookup = WatchScheduleLookup(resolver: scheduledRinks, preferences: privatePrefs)
+        scheduleLookup = lookup
+        return lookup
+    }
+
+    private func chooseScheduledGame(_ favorite: ScoreFavorite, game: ScheduledTeamGame, pane: Int) {
+        guard selectors.indices.contains(pane) else { return }
+        closeRinkChooser()
+        selectTab(1)
+        window.contentView?.layoutSubtreeIfNeeded()
+        prepareRinkChooser(pane: pane, team: watchLookup().start(favorite, game: game))
+        showRinkChooser(at: selectors[pane])
+    }
+
     private func chooseFavorite(_ favorite: ScoreFavorite, pane: Int) {
         guard selectors.indices.contains(pane) else { return }
         closeRinkChooser()
-        if scheduleLookup == nil {
-            scheduleLookup = WatchScheduleLookup(resolver: scheduledRinks, preferences: privatePrefs)
-        }
-        scheduleLookup?.start(favorite) { [weak self] context in
+        watchLookup().start(favorite) { [weak self] context in
             guard let self else { return }
             if case .loading = context.match {
                 self.prepareRinkChooser(pane: pane, team: context)

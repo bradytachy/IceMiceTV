@@ -104,11 +104,13 @@ struct ScheduledRinkResolver {
         match(location: location, address: address).resolution
     }
 
-    func match(location: String, address: String? = nil) -> Match {
+    func match(location: String, address: String? = nil, sheet publishedSheet: String? = nil) -> Match {
+        let explicitSheet = Self.words(publishedSheet ?? "")
+        let explicit = ["tbd", "tba", "to be determined"].contains(explicitSheet.joined(separator: " ")) ? [] : explicitSheet
         func unresolved(_ result: Resolution = .unmatched) -> Match {
             Match(resolution: result, displayLocation: location, venueName: nil, preferenceVenueKey: nil)
         }
-        guard location.count <= 512, (address?.count ?? 0) <= 512 else { return unresolved() }
+        guard location.count <= 512, (address?.count ?? 0) <= 512, (publishedSheet?.count ?? 0) <= 512 else { return unresolved() }
         let place = Self.words(location)
         let address = Self.streetWords(address ?? "")
         guard !place.isEmpty || address.first?.first?.isNumber == true else { return unresolved() }
@@ -147,7 +149,9 @@ struct ScheduledRinkResolver {
                 }
             }
         }
-        let options = named.isEmpty ? nearby : named
+        let options = (named.isEmpty ? nearby : named).map { option in
+            (site: option.site, sheet: explicit.isEmpty ? option.sheet : explicit)
+        }
         guard options.count == 1, let match = options.first else {
             let possible = options.flatMap { site, sheet in
                 sheet.isEmpty ? site.sheets : site.sheets.filter { $0.matches(sheet) }

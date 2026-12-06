@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Watch · IceMiceTV</title><link rel="stylesheet" href="/shell.css">
-<script defer src="/shell.js"></script><script defer src="/r/__TAG__/catalog.js"></script><script defer src="/watch.js"></script>
+<script defer src="/shell.js"></script><script defer src="/r/__TAG__/catalog.js"></script><script defer src="/rink-resolver.js"></script><script defer src="/watch.js"></script>
 </head><body class="watch-page">
 <header class="guide-brand"><div class="brand"><img src="/r/__TAG__/mascot.png" width="38" height="38" alt=""><div class="wordmark">IceMiceTV <span>by BR4DY</span></div></div><!-- navigation --></header>
 <main id="watch-room" aria-label="Watch">
@@ -14,8 +14,13 @@
 <div id="rink-board" data-layout="auto"><!-- panes --></div>
 </main>
 <!-- download -->
-<dialog id="chooser"><form method="dialog"><h2 id="choose-title">Choose a rink</h2><button aria-label="Close rink chooser">Done</button></form>
+<dialog id="chooser" aria-labelledby="choose-title"><form method="dialog"><h2 id="choose-title">Choose a rink</h2><button aria-label="Close rink chooser">Done</button></form>
+<p id="scheduled-rink-note" role="status" hidden></p>
 <label for="rink-search">Search venues and surfaces</label><input id="rink-search" type="search" autocomplete="off" placeholder="Rink, venue or city">
 <label class="check"><input id="saved-only" type="checkbox"> Favorite venues only</label>
-<p id="rink-count" role="status"></p><div id="rink-options"></div></dialog>
+<p id="rink-count" role="status"></p><div id="rink-options"></div>
+<div id="scheduled-rink-actions" hidden>
+<label class="check" id="remember-sheet-control" hidden><input id="remember-sheet" type="checkbox"> Remember this sheet for this team</label>
+<button type="button" id="search-all-rinks" hidden>Search all rinks</button>
+<button type="button" id="confirm-rink" disabled>Confirm rink</button></div></dialog>
 </body></html>

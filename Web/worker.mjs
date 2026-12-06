@@ -164,7 +164,7 @@ async function route(request, env, fetchPublic, cache, ctx) {
   if (pathname === '/favicon.ico') return new Response(null, {status: 204});
   const api = pathname.match(/^\/api\/(team|box)\/([1-9]\d{0,8})\/([1-9]\d{0,9})$/);
   if (api) return scoreboardAPI(api[1], Number(api[2]), Number(api[3]), fetchPublic);
-  if (['/scores.js','/scores.css','/shell.css','/shell.js','/watch.js','/guide-watch.js'].includes(pathname)) {
+  if (['/scores.js','/scores.css','/shell.css','/shell.js','/watch.js','/guide-watch.js','/rink-resolver.js'].includes(pathname)) {
     return staticFile(origin, env, pathname);
   }
   const match = pathname.match(/^\/r\/(v\d+\.\d+\.\d+)\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[\w]+)$/);

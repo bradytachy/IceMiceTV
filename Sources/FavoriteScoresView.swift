@@ -276,6 +276,7 @@ final class FavoriteScoresView: NSView {
     private typealias Target = (favorite: ScoreFavorite, rows: NSStackView)
 
     var didChangeFavorites: (() -> Void)?
+    var watchGame: ((ScoreFavorite, ScheduledTeamGame, Int) -> Void)?
     var hasFavorites: Bool { !store.all.isEmpty }
 
     private var registrationFinder: GameSheetFavoriteFinder?
@@ -593,7 +594,7 @@ final class FavoriteScoresView: NSView {
         }
         rows.addArrangedSubview(line)
         line.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
-        let match = scheduledRinks?.match(location: game.location, address: game.address)
+        let match = scheduledRinks?.match(location: game.location, address: game.address, sheet: game.sheet)
         let place = match?.displayLocation ?? game.location
         var details = [game.displayTime(in: favorite.clubTimeZone ?? .current), place.isEmpty ? "Rink TBD" : place].compactMap { $0 }
         if let match, match.preferenceVenueKey != nil,
@@ -605,6 +606,16 @@ final class FavoriteScoresView: NSView {
         metadata.font = .systemFont(ofSize: 12)
         rows.addArrangedSubview(metadata)
         metadata.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        if watchGame != nil {
+            let watch = NSStackView(views: ["A", "B"].enumerated().map { pane, label in
+                FavoriteScoreButton("Watch on Rink " + label) { [weak self] in
+                    guard let self, self.active else { return }
+                    self.watchGame?(favorite, game, pane)
+                }
+            })
+            watch.spacing = 6
+            rows.addArrangedSubview(watch)
+        }
         line.toolTip = "\(favorite.name) \(title.stringValue) · \(metadata.stringValue)"
     }
 

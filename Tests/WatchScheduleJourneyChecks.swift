@@ -119,6 +119,22 @@ private actor DelayedResponse {
         let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         let surfaces = try JSONDecoder().decode([Surface].self, from: Data(contentsOf: base.appendingPathComponent("surfaces.json")))
         let resolver = ScheduledRinkResolver(surfaces: surfaces, catalogData: try Data(contentsOf: base.appendingPathComponent("data/catalog.js")))
+        let direct = WatchScheduleLookup(resolver: resolver) { _, _ in fatalError("Scores handoff must not reload a schedule") }
+        let shown = ScheduledTeamGame(id: "shown", opponent: "Example opponent", startsAt: now,
+            location: "Sun Prarie", address: "Sun Prairie, WI", status: .live, sheet: "Cardinal Rink")
+        let context = direct.start(favorite(47, "Example team"), game: shown)
+        let directChooser = RinkChooser(surfaces: surfaces)
+        var panes: [Int?] = [2200, 2201]
+        directChooser.prepare(pane: 1, selected: panes[1], team: context) { panes[1] = $0 }
+        precondition(elements(NSSearchField.self, in: directChooser.view).first?.stringValue == "Sun Prairie Ice Arena · Rink A - Cardinal Rink")
+        precondition(panes == [2200, 2201] && button("Play on B", in: directChooser.view).isEnabled)
+        directChooser.cancel()
+        button("Play on B", in: directChooser.view).performClick(nil)
+        precondition(panes == [2200, 2201])
+        directChooser.prepare(pane: 1, selected: panes[1], team: context) { panes[1] = $0 }
+        button("Play on B", in: directChooser.view).performClick(nil)
+        precondition(panes == [2200, 1830])
+        direct.cancel()
         await checkRememberedSheet(resolver, surfaces: surfaces, now: now)
         let opponent = "Ice Cats"
         let fixture = ScheduledTeamGame(id: "registered", opponent: opponent, startsAt: now, location: "Ice Arena", address: nil, status: .scheduled)
@@ -225,8 +241,12 @@ private actor DelayedResponse {
         for label in ["Owls", "Wolves", "Lions", "Hawks"] {
             let fallback = await pick(label)
             guard case .manual = fallback.match else { fatalError("\(label) should fall back to manual rink search") }
-            precondition(!fallback.detail.isEmpty && table.selectedRow == -1 && table.numberOfRows == surfaces.count)
+            precondition(!fallback.detail.isEmpty && table.selectedRow == -1 && search.stringValue == fallback.search)
             precondition(!button("Play on B", in: chooser.view).isEnabled && targets == [1830, 1831])
+            if !fallback.search.isEmpty {
+                button("Search all rinks", in: chooser.view).performClick(nil)
+            }
+            precondition(table.numberOfRows == surfaces.count && table.selectedRow == -1)
         }
         let tbd = await pick("Harriers")
         guard case .candidates([860]) = tbd.match else { fatalError("A known venue with an unpublished time needs confirmation") }

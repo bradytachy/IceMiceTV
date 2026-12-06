@@ -42,7 +42,8 @@ export async function checkSite(origin, read = fetch) {
   assert.ok(directory.events?.some(e => e.teams?.some(t => t.name && t.id)), 'Team directory is empty');
   assert.deepEqual([...new Uint8Array(mascot).slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   for (const [path, type] of [[base + 'app.js', /javascript/], [base + 'style.css', /css/],
-    ['/scores.js', /javascript/], ['/scores.css', /css/], ['/watch.js', /javascript/], ['/guide-watch.js', /javascript/], ['/shell.css', /css/]]) {
+    ['/scores.js', /javascript/], ['/scores.css', /css/], ['/watch.js', /javascript/], ['/guide-watch.js', /javascript/], ['/shell.css', /css/],
+    ...(watch.includes('/rink-resolver.js') ? [['/rink-resolver.js', /javascript/]] : [])]) {
     const body = await (await get(path, type)).text();
     assert.ok(body.trim().length > 0 && !body.trimStart().startsWith('<'), path + ' has no usable asset');
   }

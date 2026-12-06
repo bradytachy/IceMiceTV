@@ -25,7 +25,7 @@
 .game-result small {margin-top:2px}
 .game-result .ui-button {white-space:nowrap;justify-self:end}
 .stat-lines {margin-top:5px}
-.find-rink {display:inline-block;font-size:12px;margin-top:3px}
+.find-rink {display:flex;flex-wrap:wrap;gap:3px 12px;font-size:12px;margin-top:3px}
 #finder {margin:0 0 12px;max-width:760px}
 #finder label,#edit-favorite label {display:grid;gap:3px;margin:8px 0}
 .scoreboard input {background:#252525;color:#eee;border:1px solid #575757;border-radius:6px;padding:6px 8px;min-width:0;width:100%}

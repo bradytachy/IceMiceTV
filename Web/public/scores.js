@@ -118,7 +118,7 @@ function goalieLines(box, game) {
   return lines;
 }
 
-function gameLine(game, final, division) {
+function gameLine(game, final, division, favorite) {
   const row = node('div', '', 'game-row');
   const detail = node('div');
   const result = node('div', '', 'game-result');
@@ -133,10 +133,18 @@ function gameLine(game, final, division) {
     'https://gamesheetstats.com/seasons/' + game.season + '/games/' + game.id);
   official.className = 'ui-button';
   result.append(detail, official); row.append(result);
-  if (!final && game.location) {
-    const tune = node('a', 'Find rink in Watch', 'find-rink');
-    tune.href = '/watch?rink=' + encodeURIComponent([game.location, game.sheet].filter(Boolean).join(' '));
-    detail.append(tune);
+  if (!final) {
+    const controls = node('div', '', 'find-rink');
+    const identity = globalThis.IceMiceRinkResolver.identity;
+    const id = identity(favorite);
+    const team = favorites.some(f => identity(f) === id) ? id : '';
+    for (const pane of ['A','B']) {
+      const tune = node('a', 'Watch on Rink ' + pane);
+      tune.href = '/watch?' + new URLSearchParams({pane, rink:game.location || '',
+        ...(game.sheet && {sheet:game.sheet}), ...(game.address && {address:game.address}), ...(team && {team})});
+      controls.append(tune);
+    }
+    detail.append(controls);
   }
   if (final) {
     const stats = node('div', 'Loading shot and goalie stats…', 'stat-lines'); row.append(stats);
@@ -192,15 +200,12 @@ function favoriteCard(favorite, showActions = true) {
   card.append(upcoming.group,recent.group);
   Promise.allSettled(favorite.registrations.map(r => data('/api/team/' + r.season + '/' + r.team))).then(results => {
     const boards = results.filter(r => r.status === 'fulfilled' && Array.isArray(r.value?.finals)).map(r => r.value);
-    const next = boards.map(b => b.next).filter(Boolean).sort((a,b) =>
-      Number(b.state === 'live')-Number(a.state === 'live') || Date.parse(a.time)-Date.parse(b.time))[0];
+    const {game:next, conflict} = globalThis.IceMiceRinkResolver.nextFixture(boards.map(b => b.next));
     const finals = [...new Map(boards.flatMap(b => b.finals).map(g => [g.season+'/'+g.id,g])).values()]
       .sort((a,b) => Date.parse(b.time)-Date.parse(a.time)).slice(0,3);
     const missing = favorite.registrations.filter((_,i) =>
       results[i].status !== 'fulfilled' || !Array.isArray(results[i].value?.finals));
-    const conflict = next && boards.some(b => b.next?.time === next.time && b.next.state === next.state &&
-      [b.next.away,b.next.home].map(normal).sort().join('/') !== [next.away,next.home].map(normal).sort().join('/'));
-    upcoming.content.replaceChildren(conflict ? node('p','The schedules list different games at the same time.') : next ? gameLine(next,false) :
+    upcoming.content.replaceChildren(conflict ? node('p','The schedules list different games at the same time.') : next ? gameLine(next,false,undefined,favorite) :
       node('p',missing.length ? 'Schedule unavailable. Check the official schedule or try Reload.' : 'No upcoming game listed.'));
     recent.content.replaceChildren(...(finals.length ? finals.map(g => gameLine(g,true,
       favorite.registrations.find(r => r.season === g.season)?.division)) :
@@ -255,7 +260,9 @@ function select(r, updateUrl = true) {
   byId('save-status').textContent = '';
   if (!r) byId('games').removeAttribute('src');
   if (r) {
-    byId('team-summary').replaceChildren(favoriteCard({name: r.name, registrations:[r]}, false));
+    const owner = groupFor(r);
+    byId('team-summary').replaceChildren(favoriteCard({name:r.name, registrations:[r],
+      rinkIdentity:globalThis.IceMiceRinkResolver.identity(owner)}, false));
     byId('team-name').textContent = label(r);
     byId('competition').textContent = r.event;
     const url = new URL('https://gamesheetstats.com/seasons/' + r.season + '/games');
@@ -299,12 +306,18 @@ byId('save').addEventListener('click', () => {
   if (!selected) return;
   const owner = groupFor(selected);
   if (owner) {
+    owner.rinkIdentity = globalThis.IceMiceRinkResolver.identity(owner);
     owner.registrations = owner.registrations.filter(r => idOf(r) !== idOf(selected));
     favorites = favorites.filter(f => f.registrations.length);
   } else {
     const target = byId('save-to').value;
     if (target !== '' && favorites[Number(target)]) favorites[Number(target)].registrations.push(selected);
-    else favorites.push({name: label(selected), registrations: [selected]});
+    else {
+      const favorite = {name:label(selected), registrations:[selected]};
+      const identity = globalThis.IceMiceRinkResolver.identity;
+      if (favorites.some(f => identity(f) === idOf(selected))) favorite.rinkIdentity = 'local-' + crypto.randomUUID();
+      favorites.push(favorite);
+    }
   }
   linking = null;
   try {

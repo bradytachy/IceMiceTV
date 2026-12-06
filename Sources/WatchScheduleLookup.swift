@@ -46,19 +46,26 @@ final class WatchScheduleLookup {
         }
     }
 
-    private func context(for game: ScheduledTeamGame, favorite: ScoreFavorite) -> RinkChooser.TeamContext {
+    /// Scores already resolved the schedule; use that same fixture without a second request.
+    func start(_ favorite: ScoreFavorite, game: ScheduledTeamGame) -> RinkChooser.TeamContext {
+        cancel()
+        request = UUID()
+        return context(for: game, favorite: favorite, fromScores: true)
+    }
+
+    private func context(for game: ScheduledTeamGame, favorite: ScoreFavorite, fromScores: Bool = false) -> RinkChooser.TeamContext {
         var lines: [String] = []
         if let time = game.displayTime(in: favorite.clubTimeZone ?? .current) {
             lines.append((game.status == .live ? "Live · " : "Scheduled · ") + time)
         }
-        let venue = resolver.match(location: game.location, address: game.address)
+        let venue = resolver.match(location: game.location, address: game.address, sheet: game.sheet)
         if !venue.displayLocation.isEmpty { lines.append(venue.displayLocation) }
         let match: RinkChooser.TeamContext.Match
         var preference: RinkChooser.TeamContext.SheetPreference?
         switch venue.resolution {
         case .exact(let id):
             // With a pending time, a published sheet still identifies the right feed.
-            let dateOnlyBuilding = game.startsAt == nil && venue.preferenceVenueKey != nil
+            let dateOnlyBuilding = !fromScores && game.startsAt == nil && venue.preferenceVenueKey != nil
             match = dateOnlyBuilding ? .candidates([id]) : .exact(id)
         case .candidates(let ids):
             match = .candidates(ids)
@@ -71,7 +78,10 @@ final class WatchScheduleLookup {
             lines.append(game.location.isEmpty ? "The rink hasn’t been posted. Choose a rink if you know it." : "No matching live feed was found. You can search all rinks.")
         }
         return .init(title: favorite.name + " vs. " + game.opponent,
-                     detail: lines.joined(separator: "\n"), match: match, sheetPreference: preference)
+                     detail: lines.joined(separator: "\n"), match: match, sheetPreference: preference,
+                     search: venue.venueName == nil ?
+                        [game.location.isEmpty ? game.address ?? "" : game.location, game.sheet ?? ""].filter { !$0.isEmpty }.joined(separator: " ") :
+                        venue.displayLocation)
     }
 
     private func sheetPreference(favorite: String, venueKey: String, candidates: [Int]) -> RinkChooser.TeamContext.SheetPreference? {
@@ -185,7 +195,7 @@ enum WatchSchedules {
                                             location: expandsLocation ? club.location : game.location,
                                             address: game.address ?? club.address,
                                             status: finished && game.status != .live ? club.status : game.status,
-                                            sourceURL: game.sourceURL ?? club.sourceURL))
+                                            sourceURL: game.sourceURL ?? club.sourceURL, sheet: game.sheet ?? club.sheet))
         }
         return games + remaining
     }

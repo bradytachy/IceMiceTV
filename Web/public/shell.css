@@ -44,6 +44,10 @@ dialog label:not(.check) {display:block;margin:18px 0 4px}input[type=search] {wi
 dialog .check {display:block;margin:8px 0}#rink-count {font-size:13px;color:#4e626c}
 #rink-options {display:grid;gap:3px;max-height:50dvh;overflow:auto}
 #rink-options button {text-align:left;background:white;color:#203541;border-color:#cfd7de}#rink-options small {display:block;color:#536570}
+#rink-options button[aria-pressed=true] {background:#e1f3f0;border-color:#167c80;box-shadow:inset 3px 0 #167c80}
+#scheduled-rink-note {font-size:13px;color:#4e626c}
+#scheduled-rink-actions:not([hidden]) {display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+#scheduled-rink-actions label {flex-basis:100%;padding:0}
 #watch-teams {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:42px;padding:6px 12px;background:#000;font-size:13px}
 #team-shortcuts {display:flex;gap:5px;flex-wrap:wrap;min-width:0}
 #team-shortcuts button {overflow-wrap:anywhere}
