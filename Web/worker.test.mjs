@@ -2,15 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {serve} from './worker.mjs';
+import {env} from './test-assets.mjs';
+import {checkSite} from './check-production.mjs';
 
 const site = 'https://icemicetv.bradytachy.com';
 const source = 'https://raw.githubusercontent.com/bradytachy/IceMiceTV/refs/tags/';
 const latest = 'https://api.github.com/repos/bradytachy/IceMiceTV/releases/latest';
 const guide = await readFile(new URL('../Resources/web/index.html', import.meta.url), 'utf8');
-const env = {ASSETS: {async fetch(request) {
-  const name = new URL(request.url).pathname.slice(1);
-  return new Response(await readFile(new URL('./public/' + name, import.meta.url)));
-}}};
 function release(tag) {
   const file = 'IceMiceTV-' + tag.slice(1) + '-macOS.zip';
   return {tag_name: tag, published_at: '2026-12-05T23:17:54Z', draft: false, prerelease: false,
@@ -20,6 +18,7 @@ function upstream(info) {
   return async url => {
     if (url === latest) return Response.json(info);
     if (url.startsWith(source) && url.endsWith('/web/index.html')) return new Response(guide);
+    if (url.startsWith(source)) return new Response('release asset');
     return new Response('missing', {status: 404});
   };
 }
@@ -43,29 +42,32 @@ test('incomplete releases, drafts and prereleases never become the active releas
   const r = release('v2.0.0');
   for (const info of [{...r, prerelease: true}, {...r, draft: true}, {...r, published_at: null},
     {...r, tag_name: 'main'}, {...r, assets: r.assets.slice(0, 1)}]) {
-    assert.equal((await serve(request('/version.json'), env, upstream(info), null)).status, 503);
+    const response = await serve(request('/version.json'), env, upstream(info), null);
+    assert.equal((await response.json()).tag, 'v1.5.0');
   }
   const result = await serve(request('/version.json'), env, upstream(r), null);
   assert.deepEqual(await result.json(), {tag: 'v2.0.0', release: 'https://github.com/bradytachy/IceMiceTV/releases/tag/v2.0.0'});
 });
 
 test('cached discovery retains the last good release on an outage and advances on recovery', async () => {
-  let entry;
-  const cache = {async match() { return entry?.clone(); }, async put(key, value) { entry = value; }};
+  const entries = new Map();
+  const cache = {async match(key) { return entries.get(key)?.clone(); }, async put(key, value) { entries.set(key, value); }};
+  const expire = () => entries.set(site + '/_cache/verified-web-release-v2', Response.json({tag: 'v1.5.0', checkedAt: 0}));
   const current = async (fetch) => (await (await serve(request('/version.json'), env, fetch, cache)).json()).tag;
   assert.equal(await current(upstream(release('v1.5.0'))), 'v1.5.0');
   assert.equal(await current(() => { throw Error(); }), 'v1.5.0');
-  entry = Response.json({tag: 'v1.5.0', checkedAt: 0});
+  expire();
   assert.equal(await current(upstream({...release('v1.6.0'), assets: []})), 'v1.5.0');
+  expire();
   assert.equal(await current(upstream(release('v1.6.0'))), 'v1.6.0');
 });
 
 test('release asset allowlist, browser-only controls and HEAD requests', async () => {
   const fetched = [];
   const mock = async url => { fetched.push(url); return new Response('fixture'); };
-  const result = await serve(request('/r/v1.5.0/catalog.js'), env, mock, null);
+  const result = await serve(request('/r/v1.7.1/catalog.js'), env, mock, null);
   assert.match(result.headers.get('Content-Type'), /javascript/);
-  assert.deepEqual(fetched, [source + 'v1.5.0/Resources/data/catalog.js']);
+  assert.deepEqual(fetched, [source + 'v1.7.1/Resources/data/catalog.js']);
   assert.deepEqual(await (await serve(request('/viewer.json'), env, mock, null)).json(), {mac: false});
   assert.equal(await (await serve(request('/r/v1.5.0/style.css', 'HEAD'), env, mock, null)).text(), '');
   assert.equal((await serve(request('/r/main/app.js'), env, mock, null)).status, 404);
@@ -85,4 +87,43 @@ test('Scores uses the release team directory and a browser-local favorites inter
   assert.match(html, /id="competition-list"/);
   assert.doesNotMatch(html, /__TAG__|<!-- navigation -->/);
   assert.equal((await serve(request('/scores.js'), env, upstream(release('v1.5.0')), null)).status, 200);
+});
+
+test('a cold edge serves the full site when GitHub is unavailable', async () => {
+  const calls = new Set();
+  const offline = async url => { calls.add(url); throw Error('GitHub is unreachable'); };
+  const read = url => serve(new Request(url), env, offline, null);
+  const result = await checkSite(site, read);
+  assert.equal(result.tag, 'v1.5.0');
+  assert.ok(result.venues > 0 && result.competitions > 0);
+  assert.deepEqual([...calls], [latest], 'Bundled assets must work without GitHub subrequests');
+});
+
+test('a release with an inaccessible guide or rink catalog never replaces the working site', async () => {
+  for (const path of ['/web/index.html', '/data/catalog.js']) {
+    const candidate = upstream(release('v1.6.0'));
+    const partial = url => url.endsWith(path) ? new Response('unavailable', {status: 403}) : candidate(url);
+    const read = url => serve(new Request(url), env, partial, null);
+    assert.equal((await checkSite(site, read)).tag, 'v1.5.0');
+  }
+});
+
+test('a first visitor sees the guide while the Cloudflare background update is pending', async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const jobs = [];
+  const ctx = {waitUntil(task) { jobs.push(task); }};
+  const cache = {async match() {}, async put() {}};
+  const response = await serve(request('/'), env, () => pending, cache, ctx);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /id="query"/);
+  assert.equal(jobs.length, 1);
+  finish(new Response(null, {status: 429}));
+  await Promise.all(jobs);
+});
+
+test('a working version endpoint cannot hide a broken public homepage', async () => {
+  const read = url => url.pathname === '/' ? new Response('release unavailable', {status: 503}) :
+    serve(new Request(url), env, upstream(release('v1.5.0')), null);
+  await assert.rejects(checkSite(site, read), /returned HTTP 503/);
 });

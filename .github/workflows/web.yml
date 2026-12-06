@@ -5,6 +5,8 @@ on:
     paths: ['Web/**', 'Resources/web/**', 'Resources/data/**', '.github/workflows/web.yml']
   pull_request:
     paths: ['Web/**', 'Resources/web/**', 'Resources/data/**', '.github/workflows/web.yml']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -22,5 +24,24 @@ jobs:
         run: node --test Web/*.test.mjs
       - name: Validate the Cloudflare deployment bundle
         run: npx --yes wrangler@4.171.0 deploy --dry-run --config Web/wrangler.jsonc --outdir "$RUNNER_TEMP/ice-worker"
-      - name: Open the published guide and Scores in Chromium
-        run: node Web/check-live.mjs
+      - name: Open the bundled guide and Scores with GitHub offline
+        run: node Web/check-live.mjs --offline
+
+  public-website:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check the live domain, venue directory and Scores in Chromium
+        env:
+          EXPECTED_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if node Web/check-live.mjs --production; then exit 0; fi
+            if [ "$attempt" != 5 ]; then sleep 15; fi
+          done
+          exit 1
