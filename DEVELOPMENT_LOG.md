@@ -1,5 +1,11 @@
 # IceMiceTV development log
 
+## December 6, 2026 — GitHub publication stopped at preflight
+
+Step 46 was authorized for the exact local commit `3b6fdb6`. Preflight verified the ZIP against the approved SHA-256 and checked archive integrity; the source diff review found no credential-format or private-file candidates. Local checkout was clean before this log entry, and no v1.6.0 tag or GitHub release existed.
+
+GitHub `main` advanced from `065b0cd` to `5411446` on December 6, 2026 at 20:53:14 UTC. GitHub identifies the new commit as `github-actions[bot]`'s “Refresh public GameSheet team catalog,” changing only `Resources/data/gamesheet-teams.json`. It is on a separate history from the exact approved release commit. Publication stopped before any push, tag, draft, asset upload, or release checks for v1.6.0. v1.5.0 remains the latest stable release. No Cloudflare, DNS, or installed-app changes. Next: get approval to incorporate the catalog commit, then verify and package the new source so the release tag and ZIP agree. This log entry is local and uncommitted.
+
 ## December 6, 2026 — v1.6.0 release preparation
 
 Started on clean `feature/unified-scores` at approved `542466e`; all six approved checkpoints are ancestors. GitHub `main` remained at `065b0cd` and no remote v1.6.0 tag or release was present. Cloudflare read-only inspection confirmed that version 4 (`0d2516cf-bb30-4e6d-82e3-fac5a9b7ccb5`) is retained and currently serves all traffic on `icemicetv`. No unexpected local work was found.
