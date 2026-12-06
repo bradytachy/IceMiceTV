@@ -8,6 +8,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      expected_tag:
+        description: Published release tag to verify after Cloudflare deployment (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,7 +33,8 @@ jobs:
         run: node Web/check-live.mjs --offline
 
   public-website:
-    if: github.event_name != 'pull_request'
+    # Publishing the Mac ZIP and deploying the browser Worker are separate approvals.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -38,7 +44,7 @@ jobs:
           persist-credentials: false
       - name: Check the live domain, venue directory and Scores in Chromium
         env:
-          EXPECTED_TAG: ${{ github.event.release.tag_name }}
+          EXPECTED_TAG: ${{ inputs.expected_tag }}
         run: |
           for attempt in 1 2 3 4 5; do
             if node Web/check-live.mjs --production; then exit 0; fi

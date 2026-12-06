@@ -38,6 +38,31 @@ test('venue guide pins relative assets and the Mac download to one published ver
   }
 });
 
+test('published v1.6.0 uses its actual tagged Guide assets with the approved Worker interface', async () => {
+  const tag = 'v1.6.0';
+  const resources = new Map([
+    ['web/index.html', guide],
+    ...await Promise.all(['web/app.js','web/style.css','web/mascot.png','data/catalog.js','data/gamesheet-teams.json'].map(async path =>
+      [path, await readFile(new URL('../Resources/' + path, import.meta.url))])),
+  ]);
+  const fetchPublic = async url => {
+    if (url === latest) return Response.json(release(tag));
+    const prefix = source + tag + '/Resources/';
+    const content = url.startsWith(prefix) && resources.get(url.slice(prefix.length));
+    return content ? new Response(content) : new Response(null, {status:404});
+  };
+  const read = input => serve(new Request(input),env,fetchPublic,null);
+  const {tag: servedTag} = await checkSite(site, read);
+  assert.equal(servedTag,tag);
+  const scores = await (await read(site + '/scores?demo=1')).text();
+  assert.match(scores,/data-directory="\/r\/v1\.6\.0\/teams\.json"/);
+  assert.doesNotMatch(scores,/preview-seeded|Preview Harbor|Local demo/);
+  const script = await (await read(site + '/scores.js')).text();
+  assert.match(script,/Show score ticker/);
+  assert.equal((await read(site + '/preview.mjs')).status,404);
+  assert.equal((await read(site + '/api/team/81001/91001?demo=1')).status,503);
+});
+
 test('incomplete releases, drafts and prereleases never become the active release', async () => {
   const r = release('v2.0.0');
   for (const info of [{...r, prerelease: true}, {...r, draft: true}, {...r, published_at: null},

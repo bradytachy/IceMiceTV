@@ -57,6 +57,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const origin = process.argv[2] || 'https://icemicetv.bradytachy.com';
   try {
     const {tag, venues, competitions} = await checkSite(origin);
+    if (process.env.EXPECTED_TAG) assert.equal(tag, process.env.EXPECTED_TAG, 'Unexpected active release tag');
     console.log('Verified ' + origin + ' with IceMiceTV ' + tag + ', ' + venues + ' venues and ' +
       competitions + ' competitions. Guide, Scores and their browser assets passed.');
   } catch (error) {

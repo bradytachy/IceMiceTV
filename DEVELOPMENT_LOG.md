@@ -1,5 +1,15 @@
 # IceMiceTV development log
 
+## December 6, 2026 — v1.6.0 release preparation
+
+Started on clean `feature/unified-scores` at approved `542466e`; all six approved checkpoints are ancestors. GitHub `main` remained at `065b0cd` and no remote v1.6.0 tag or release was present. Cloudflare read-only inspection confirmed that version 4 (`0d2516cf-bb30-4e6d-82e3-fac5a9b7ccb5`) is retained and currently serves all traffic on `icemicetv`. No unexpected local work was found.
+
+Preparation plan: version 1.6.0/build 160, one signed package and checksum, release notes, native/web regression and delivery checks. The Mac CI workflow now packages only; the public edge check is explicit after the separately authorized deploy. Retain the published v1.5.0 fallback for cold starts and test discovery of the v1.6.0 tagged assets. No push, tag, GitHub publish, deploy, DNS or install in this phase. Defer standalone league/tournament favorites and the broader parity audit.
+
+Release candidate verified: native favorites, Watch and fixture Scores suites passed; 13 Python checks passed with the extracted release bundle, including installer upgrade and rollback in a temporary home. Web: 29 tests, shared Guide/Scores fixture checks, offline Chromium and Wrangler dry run passed. The tagged-release test fed actual repository Guide assets through a simulated published v1.6.0 release; the offline run verified the retained v1.5.0 fallback. Packaged once with `package.sh`; the ZIP passed archive integrity, checksum, extracted signature, installer `--version`, build 160 and arm64 checks. No demo markers or private files found in the release delivery checks; no UI/runtime feature changes since approval.
+
+Artifacts: `dist/v1.6.0/IceMiceTV-1.6.0-macOS.zip` and `.zip.sha256`; SHA-256 `efa2d47a2dc4aa41989567add6b5cb7c025bf18c9f94592819b74aa2941b495a`. Notes and the gated GitHub → Cloudflare → install commands are under `docs/releases/`. Remote `main` was rechecked and remains a fast-forward ancestor; authenticated GitHub account reports push permission. Cloudflare configuration is unchanged and targets only the existing IceMiceTV hostname. Known provider limits are unchanged; live widget/stream behavior is not established by the release fixtures. Installed version remains 1.5.0. Ready for separate publication approval.
+
 ## December 6, 2026 — Unified Scores and official ticker
 
 Reviewed and committed the approved Crossbar settings and finder work as `4b7abd1`; started `feature/unified-scores` there. The private, ignored handoff now makes macOS/web parity a permanent product requirement. Plan: keep detailed finals and add one official GameSheet ticker per expanded favorite, with a competition selector and persisted preferences in each platform's existing local storage. Dispose of the frame/view on collapse and when leaving Scores. Keep official links and retry controls available, without new provider ingestion. Standalone league/tournament favorites remain native until a focused web implementation.
