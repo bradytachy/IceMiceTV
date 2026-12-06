@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IceMiceTV · Venue guide</title>
+  <script>if (window.iceMiceTVEmbeddedGuide === true) document.documentElement.classList.add('embedded-guide');</script>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="guide-brand">
+    <div class="brand">
+      <img src="mascot.png" width="52" height="52" alt="Ice Mice hockey mascot">
+      <div class="wordmark">IceMiceTV <span>by BR4DY</span></div>
+    </div>
+    <nav class="score-links" aria-label="GameSheet scores">
+      <a href="https://www.gamesheetinc.com/stats" target="_blank" rel="noopener noreferrer">Find game scores <span aria-hidden="true">↗</span></a>
+      <a href="https://gamesheetstats.com/seasons/17096/games?filter%5Bstatus%5D=completed" target="_blank" rel="noopener noreferrer">Sun Prairie Groundhog Games <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <div class="guide-scroll">
+  <main>
+    <h1 class="title">Venue guide</h1>
+    <p id="summary"></p>
+    <section id="favorite-teams" aria-labelledby="favorite-teams-heading" hidden>
+      <div class="team-heading">
+        <h2 id="favorite-teams-heading">Favorite teams</h2>
+        <button type="button" id="add-team">Add a team</button>
+      </div>
+      <p id="empty-teams">No teams saved yet.</p>
+      <ul id="team-list"></ul>
+    </section>
+    <section aria-label="Venue filters">
+      <label class="search">Search venues<input type="search" id="query" placeholder="Venue, surface or city"></label>
+      <label>Country<select id="country"><option value="">All countries</option></select></label>
+      <label>Region<select id="region"><option value="">All regions</option></select></label>
+      <label>Sport<select id="sport"><option value="">All sports</option></select></label>
+      <label class="check"><input type="checkbox" id="saved"> Favorite venues</label>
+    </section>
+    <p role="status" id="count" tabindex="-1"></p>
+    <div id="list"></div>
+    <nav id="paging" aria-label="Venue result pages" hidden>
+      <button id="previous">Previous venues</button>
+      <button id="next">Next venues</button>
+    </nav>
+    <footer id="stamp"></footer>
+  </main>
+  </div>
+</body>
+</html>

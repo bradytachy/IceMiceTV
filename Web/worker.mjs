@@ -1,10 +1,19 @@
 import {scoreboardAPI} from './scoreboard.mjs';
 const repository = 'bradytachy/IceMiceTV';
 const github = 'https://github.com/' + repository;
-const bundledTag = 'v1.5.0';
+const bundledTag = 'v1.6.0';
+const bundledTags = new Set(['v1.5.0', bundledTag]);
 const guideAssets = ['catalog.js', 'app.js', 'style.css', 'mascot.png', 'teams.json'];
 const bundledAssets = new Set([...guideAssets, 'scores-results.js']);
 const tagPattern = /^v\d+\.\d+\.\d+$/;
+function compareTags(a, b) {
+  const parts = tag => tag.slice(1).split('.').map(BigInt);
+  const left = parts(a), right = parts(b);
+  for (let i = 0; i < 3; i++) {
+    if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
+  }
+  return 0;
+}
 const minute = 60_000;
 const mediaTypes = new Map([
   ['js', 'text/javascript; charset=utf-8'], ['mjs', 'text/javascript; charset=utf-8'],
@@ -36,7 +45,8 @@ async function latestRelease(origin, fetchPublic, cache, ctx) {
   const fallback = {tag: bundledTag};
   const cached = cache && await cache.match(key).catch(() => undefined);
   const entry = cached && await cached.json().catch(() => undefined);
-  const saved = entry && tagPattern.test(entry.tag) && (entry.tag === bundledTag || entry.guide) ? entry : fallback;
+  const saved = entry && typeof entry.tag === 'string' && tagPattern.test(entry.tag) &&
+    compareTags(entry.tag, bundledTag) >= 0 && (entry.tag === bundledTag || entry.guide) ? entry : fallback;
   if (Date.now() - saved.checkedAt < minute) return saved;
   async function refresh() {
     let active;
@@ -73,6 +83,8 @@ async function discoverRelease(origin, fetchPublic, cache, saved) {
   const zip = 'IceMiceTV-' + tag.slice(1) + '-macOS.zip';
   const files = new Set(release.assets.filter(asset => asset.state === 'uploaded').map(asset => asset.name));
   if (!files.has(zip) || !files.has(zip + '.sha256')) throw new Error('Mac download is incomplete');
+  // An older or briefly stale GitHub listing must not downgrade a known release.
+  if (compareTags(tag, saved.tag) < 0) return saved;
   let active = {tag};
   if (tag !== bundledTag) {
     if (saved.tag === tag && saved.guide) {
@@ -111,7 +123,9 @@ async function remoteAsset(origin, tag, name, fetchPublic, cache) {
   const cached = cache && await cache.match(key).catch(() => undefined);
   if (cached) return cached;
   const [path, type] = releaseAsset(name);
-  const upstream = await taggedFile(tag, path, fetchPublic);
+  let upstream;
+  try { upstream = await taggedFile(tag, path, fetchPublic); }
+  catch { return textResponse('Tagged release asset fetch failed.', 502); }
   if (!upstream.ok) return textResponse('Release asset unavailable.', upstream.status === 404 ? 404 : 502);
   const response = textResponse(upstream.body, 200, type, {'Cache-Control': 'public, max-age=604800'});
   if (cache) await cache.put(key, response.clone()).catch(() => {});
@@ -171,7 +185,7 @@ async function route(request, env, fetchPublic, cache, ctx) {
   const asset = match && releaseAsset(match[2]);
   if (asset) {
     const [, tag, name] = match;
-    if (tag === bundledTag && bundledAssets.has(name)) {
+    if (bundledTags.has(tag) && bundledAssets.has(name)) {
       const file = await staticFile(origin, env, '/bundled/' + tag + '/' + name);
       if (!file.ok) return textResponse('Bundled release asset unavailable.', 502);
       return textResponse(file.body, 200, asset[1], {'Cache-Control': 'public, max-age=604800'});

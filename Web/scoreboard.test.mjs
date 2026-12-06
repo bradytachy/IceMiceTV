@@ -12,7 +12,7 @@ test('Watch and Scores share native tab navigation and keep the release pinned',
     for (const other of ['/','/watch','/scores']) assert.ok(html.includes('href="'+other+'"'));
     assert.ok(html.includes('id="fullscreen"') && html.includes('/shell.js'));
     assert.equal(html.includes('id="layout"'), path === '/watch');
-    if (path === '/watch') for(const value of ['Rink A','Rink B','Automatic','Side by Side','Stacked','/r/v1.5.0/catalog.js']) assert.ok(html.includes(value));
+    if (path === '/watch') for(const value of ['Rink A','Rink B','Automatic','Side by Side','Stacked','/r/v1.6.0/catalog.js']) assert.ok(html.includes(value));
     if (path === '/scores') for(const id of ['add','find','reload','favorite-list','selection']) assert.ok(html.includes('id="'+id+'"'));
   }
 });

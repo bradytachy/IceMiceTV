@@ -32,9 +32,9 @@ Wrangler uses your existing Cloudflare session and prompts for sign-in when need
 
 ## How a Mac release reaches the web
 
-Cloudflare includes a complete v1.5.0 guide and team directory as a cold-start fallback. The Worker checks for a newer stable GitHub release, including v1.6.0, in the background. Before switching, it verifies the uploaded Mac ZIP and checksum are present, loads the tagged guide and fetches its browser assets and team data. Failed lookups leave the last working version available. Each page links to assets and a Mac download for its own version. The Watch and Scores interface ships with the Worker itself; publishing a Mac release does not replace that interface.
+Cloudflare bundles the published v1.6.0 Guide and team directory, so the site can serve that exact release when GitHub is unreachable. The Worker checks for newer stable GitHub releases in the background. Before switching, it verifies the uploaded Mac ZIP and checksum are present, loads the tagged guide and fetches its browser assets and team data. Failed lookups retain the last verified release; stale older metadata cannot replace the bundled baseline. Each page links to assets and a Mac download for its own version. The Watch and Scores interface ships with the Worker itself; publishing a Mac release does not replace that interface.
 
-The files in `Web/public/bundled/v1.5.0` are the retained v1.5.0 snapshot. New releases provide their guide template from `Resources/web/index.html`, their catalog and teams from `Resources/data`, and the remaining guide files from `Resources/web` at the release tag. Keep the v1.5.0 fallback so a cold Worker never advertises an unpublished Mac download.
+The v1.5.0 snapshot is retained for older versioned URLs. The v1.6.0 bundle is copied byte for byte from its Git tag; do not replace it with the moving main-branch catalog. New releases provide their guide template from `Resources/web/index.html`, their catalog and teams from `Resources/data`, and the remaining guide assets from `Resources/web` at the release tag.
 
 No GitHub token or deployment secret is used at runtime. A change to files under `Web/` requires a Worker deployment. Publishing a Mac release with the existing web asset layout updates the hosted guide automatically. Native Swift screens require their own browser implementation.
 
