@@ -16,6 +16,7 @@ let directory = [];
 let selected;
 let loaded = false;
 let directoryError = false;
+let linking;
 
 function teamButton(name, detail, action, current) {
   const button = document.createElement('button');
@@ -58,6 +59,18 @@ function link(text, url) {
   const a = node('a', text);
   a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
 }
+function clubURL(value) {
+  if (!text(value)) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.search && !url.hash &&
+        /^\/team\/[1-9]\d*(?:\/games)?\/?$/.test(url.pathname)) {
+      url.pathname = url.pathname.match(/^\/team\/\d+/)[0] + '/games';
+      return url.href;
+    }
+  } catch {}
+  return '';
+}
 const feeds = new Map();
 function data(path) {
   if (!feeds.has(path)) feeds.set(path, fetch(path).then(r => {
@@ -65,32 +78,75 @@ function data(path) {
   }).catch(error => { feeds.delete(path); throw error; }));
   return feeds.get(path);
 }
-function gameLine(game, final) {
+const count = n => Number.isSafeInteger(n) && n >= 0;
+const text = v => typeof v === 'string' && v.trim() ? v.trim() : '';
+const percent = (saves, against) => count(saves) && count(against) && against > 0 && saves <= against ?
+  (100 * saves / against).toFixed(1) + '%' : '';
+
+function goalieLines(box, game) {
+  const lines = [];
+  const keys = game.favoriteSide === 'home' ? ['home','away'] : ['away','home'];
+  const shots = keys.flatMap((k, index) => count(box[k]?.shots) ?
+    [(game.favoriteSide ? (index ? 'against ' : 'for ') : game[k] + ' ') + box[k].shots] : []);
+  if (shots.length) lines.push('Shots on goal · ' + shots.join(' · '));
+  for (const key of keys) {
+    const side = box[key], against = box[key === 'home' ? 'away' : 'home']?.shots;
+    if (count(side?.saves)) {
+      const rate = percent(side.saves, against);
+      lines.push('Team saves · ' + (game.favoriteSide === key ? '' : game[key] + ' · ') + side.saves + (rate ? ' of ' + against + ' (' + rate + ')' : ''));
+    }
+  }
+  const [first, second] = keys.map(key => box[key]?.periods);
+  if (Array.isArray(first) && Array.isArray(second) && first.length && first.length === second.length &&
+      first.every(count) && second.every(count)) {
+    lines.push('Shots by period (' + (game.favoriteSide ? 'for–against' : 'visitor–home') + ') · ' +
+      first.map((shots, index) => `${['1ST','2ND','3RD','OT'][index] ?? 'OT' + (index - 2)} ${shots}–${second[index]}`).join(' · '));
+  }
+  for (const key of game.favoriteSide ? [game.favoriteSide] : keys) {
+    const goalies = box[key]?.goalies;
+    for (const g of Array.isArray(goalies) ? goalies : []) {
+      const stats = [[g.against,'Shots faced'],[g.saves,'Saves'],[g.goals,'Goals against'],[g.shutouts,'Shutouts']]
+        .filter(([value]) => count(value)).map(([value, label]) => label + ' ' + value);
+      const rate = percent(g.saves, g.against);
+      if (rate) stats.push('Save % ' + rate);
+      for (const [value, label] of [[g.minutes,'Minutes'],[g.decision,'Decision'],[g.on,'On'],[g.off,'Off']]) {
+        if (text(value) || count(value)) stats.push(label + ' ' + value);
+      }
+      if (stats.length) lines.push([game[key], text(g.name) || 'Goalie', ...stats].join(' · '));
+    }
+  }
+  return lines;
+}
+
+function gameLine(game, final, division) {
   const row = node('div', '', 'game-row');
   const detail = node('div');
+  const result = node('div', '', 'game-result');
+  const opponent = game.favoriteSide === 'home' ? game.away : game.favoriteSide === 'away' ? game.home : '';
   const score = final ? game.away + ' ' + game.awayGoals + ' – ' + game.homeGoals + ' ' + game.home :
-    (game.state === 'live' ? 'Live · ' : '') + game.away + ' at ' + game.home;
-  detail.append(node('strong', score), node('small', [new Date(game.time).toLocaleString(undefined,
-    {dateStyle:'medium', timeStyle:'short'}), game.location].filter(Boolean).join(' · ')));
-  row.append(detail, link(final ? 'Box score ↗' : 'Game details ↗',
-    'https://gamesheetstats.com/seasons/' + game.season + '/games/' + game.id));
+    (game.state === 'live' ? 'Live · ' : '') + (opponent ? 'vs. ' + opponent : game.away + ' at ' + game.home);
+  const date = Date.parse(game.time), divisions = [...new Set([game.awayDivision, game.homeDivision].filter(Boolean))];
+  const time = Number.isFinite(date) ? new Date(date).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}) : 'Time TBD';
+  detail.append(node('strong', score), node('small', [final && (divisions.join(', ') || division), time,
+    game.location || (!final && 'Rink TBD'), !final && game.sheet].filter(Boolean).join(' · ')));
+  const official = link(final ? 'Box score' : 'View on GameSheet ↗',
+    'https://gamesheetstats.com/seasons/' + game.season + '/games/' + game.id);
+  official.className = 'ui-button';
+  result.append(detail, official); row.append(result);
   if (!final && game.location) {
-    const tune = node('a', 'Find rink in Watch'); tune.href = '/watch?rink=' + encodeURIComponent(game.location);
+    const tune = node('a', 'Find rink in Watch', 'find-rink');
+    tune.href = '/watch?rink=' + encodeURIComponent([game.location, game.sheet].filter(Boolean).join(' '));
     detail.append(tune);
   }
-  if (final) data('/api/box/' + game.season + '/' + game.id).then(box => {
-    for (const [key, name] of [['away',game.away],['home',game.home]]) {
-      const side = box[key];
-      if (!side) continue;
-      if (Number.isInteger(side.shots)) detail.append(node('small', name + ' · Shots on goal: ' + side.shots));
-      for (const g of side.goalies || []) {
-        const stats = [[g.against,'SA'],[g.saves,'SV'],[g.goals,'GA']].filter(([v]) => Number.isInteger(v))
-          .map(([v,label]) => v + ' ' + label);
-        if (Number.isInteger(g.saves) && g.against > 0 && g.saves <= g.against) stats.push((g.saves / g.against).toFixed(3) + ' SV%');
-        if (stats.length) detail.append(node('small', name + ' · ' + g.name + ' · ' + stats.join(' · ')));
-      }
-    }
-  }).catch(() => {});
+  if (final) {
+    const stats = node('div', 'Loading shot and goalie stats…', 'stat-lines'); row.append(stats);
+    data('/api/box/' + game.season + '/' + game.id).then(box => {
+      if (!box || (!box.away && !box.home)) throw Error('Box score unavailable');
+      const lines = goalieLines(box, game);
+      stats.replaceChildren(...(lines.length ? lines : ['No shot or goalie stats were published in this feed.'])
+        .map(line => node('div', line)));
+    }).catch(() => { stats.textContent = 'Shot and goalie stats unavailable. Open the box score to check.'; });
+  }
   return row;
 }
 function gameSection(title) {
@@ -114,13 +170,21 @@ function favoriteCard(favorite, showActions = true) {
   const card = node('article','','favorite-card');
   const first = favorite.registrations[0];
   const header = node('div','','card-head'), identity = node('div','','identity');
-  identity.append(node('h3',favorite.name), node('p',favorite.registrations.map(r => r.event).join(' · ')));
+  identity.append(node('h3',favorite.name));
   header.append(identity);
   if (showActions) {
     const controls = node('div','','actions');
-    controls.append(action('All Games', () => select(first)), action('Edit…', () => {
-      select(first); byId('save').focus();
-    }));
+    const club = clubURL(favorite.clubScheduleURL);
+    if (club) {
+      const schedule = link('Club schedule ↗', club); schedule.className = 'ui-button'; controls.append(schedule);
+    }
+    controls.append(action('Competitions…', () => { select(first); byId('competition-list').focus(); }),
+      action('All Games', () => select(first)), action('Edit…', () => {
+        select(first); byId('edit-favorite').hidden = false;
+        byId('favorite-name').value = favorite.name;
+        byId('club-schedule').value = club || '';
+        byId('favorite-name').focus();
+      }));
     header.append(controls);
   }
   const upcoming = gameSection('Next scheduled game'), recent = gameSection('Recent finals');
@@ -134,29 +198,29 @@ function favoriteCard(favorite, showActions = true) {
       .sort((a,b) => Date.parse(b.time)-Date.parse(a.time)).slice(0,3);
     const missing = favorite.registrations.filter((_,i) =>
       results[i].status !== 'fulfilled' || !Array.isArray(results[i].value?.finals));
-    if (!boards.length) {
-      upcoming.group.hidden = true;
-      recent.content.replaceChildren(node('p','Open the official box score for published shots and goalie stats.'));
-      if (showActions) for (const registration of missing) recent.content.append(teamWidget(registration));
-      return;
-    }
-    upcoming.content.replaceChildren(next ? gameLine(next,false) : node('p','No upcoming game listed.'));
-    recent.content.replaceChildren(...(finals.length ? finals.map(g => gameLine(g,true)) :
-      [node('p','No completed games listed.')]));
+    const conflict = next && boards.some(b => b.next?.time === next.time && b.next.state === next.state &&
+      [b.next.away,b.next.home].map(normal).sort().join('/') !== [next.away,next.home].map(normal).sort().join('/'));
+    upcoming.content.replaceChildren(conflict ? node('p','The schedules list different games at the same time.') : next ? gameLine(next,false) :
+      node('p',missing.length ? 'Schedule unavailable. Check the official schedule or try Reload.' : 'No upcoming game listed.'));
+    recent.content.replaceChildren(...(finals.length ? finals.map(g => gameLine(g,true,
+      favorite.registrations.find(r => r.season === g.season)?.division)) :
+      [node('p',missing.length ? 'Finals unavailable here. Open GameSheet or try Reload.' : 'No completed games listed.')]));
+    if (boards.length && missing.length) recent.content.append(node('p','One or more linked competitions could not be loaded.'));
     if (showActions) for (const registration of missing) recent.content.append(teamWidget(registration));
   });
   return card;
 }
 function showFinder(adding) {
   byId('finder').hidden = false;
-  byId('finder-title').textContent = adding ? 'Add Favorite' : 'Find Scores';
+  byId('finder-title').textContent = linking ? 'Link competition to ' + linking.name : adding ? 'Add Favorite' : 'Find Scores';
   byId('team-search').focus();
 }
-byId('find').addEventListener('click', () => showFinder(false));
-byId('add').addEventListener('click', () => showFinder(true));
+byId('find').addEventListener('click', () => { linking = null; showFinder(false); });
+byId('add').addEventListener('click', () => { linking = null; showFinder(true); });
 byId('first-favorite').addEventListener('click', () => showFinder(true));
-byId('close-finder').addEventListener('click', () => { byId('finder').hidden = true; byId('find').focus(); });
+byId('close-finder').addEventListener('click', () => { linking = null; byId('finder').hidden = true; byId('find').focus(); });
 byId('back-home').addEventListener('click', () => {
+  linking = null;
   history.replaceState(null,'','/scores'); select(null,false);
 });
 byId('reload').addEventListener('click', () => location.reload());
@@ -171,11 +235,13 @@ function renderFavorites() {
   byId('empty').hidden = Boolean(selected) || Boolean(favorites.length);
   byId('favorite-list').replaceChildren(...(selected ? [] : favorites.map(f => favoriteCard(f))));
   if (!selected) return;
-  byId('competition-control').hidden = !owner || owner.registrations.length < 2;
+  byId('competition-control').hidden = !owner;
+  byId('link-competition').hidden = !owner;
   byId('competition-list').replaceChildren(...(owner?.registrations || []).map(r =>
     new Option(r.event + (r.division ? ' · ' + r.division : ''), idOf(r), false, idOf(r) === idOf(selected))));
   byId('save-control').hidden = Boolean(owner) || !favorites.length;
   byId('save-to').replaceChildren(new Option('New favorite', ''), ...favorites.map((f, i) => new Option(f.name, String(i))));
+  if (!owner && linking && favorites.includes(linking)) byId('save-to').value = String(favorites.indexOf(linking));
   byId('save').textContent = owner ? 'Remove registration' : 'Save registration';
 }
 
@@ -184,6 +250,8 @@ function select(r, updateUrl = true) {
   byId('finder').hidden = true;
   byId('empty').hidden = Boolean(r);
   byId('selection').hidden = !r;
+  byId('edit-favorite').hidden = true;
+  byId('edit-status').textContent = '';
   byId('save-status').textContent = '';
   if (!r) byId('games').removeAttribute('src');
   if (r) {
@@ -201,6 +269,28 @@ function select(r, updateUrl = true) {
 }
 
 byId('team-search').addEventListener('input', renderSearch);
+byId('link-competition').addEventListener('click', () => {
+  linking = groupFor(selected); if (linking) showFinder(true);
+});
+byId('cancel-edit').addEventListener('click', () => {
+  byId('edit-favorite').hidden = true; byId('competition-list').focus();
+});
+byId('edit-favorite').addEventListener('submit', event => {
+  event.preventDefault();
+  const favorite = groupFor(selected), name = byId('favorite-name').value.trim();
+  const raw = byId('club-schedule').value.trim(), club = clubURL(raw);
+  if (!favorite || !name || name.length > 120 || (raw && !club)) {
+    byId('edit-status').textContent = 'Enter a team name and, optionally, a public HTTPS Crossbar team games link.';
+    return;
+  }
+  favorite.name = name;
+  if (club) favorite.clubScheduleURL = club;
+  else delete favorite.clubScheduleURL;
+  try { localStorage.setItem(storageKey, JSON.stringify(favorites)); }
+  catch { byId('edit-status').textContent = 'Saved for this visit. Browser storage is unavailable.'; return; }
+  linking = null;
+  history.replaceState(null, '', '/scores'); select(null, false);
+});
 byId('competition-list').addEventListener('change', event => {
   const r = groupFor(selected)?.registrations.find(item => idOf(item) === event.target.value);
   if (r) select(r);
@@ -216,6 +306,7 @@ byId('save').addEventListener('click', () => {
     if (target !== '' && favorites[Number(target)]) favorites[Number(target)].registrations.push(selected);
     else favorites.push({name: label(selected), registrations: [selected]});
   }
+  linking = null;
   try {
     localStorage.setItem(storageKey, JSON.stringify(favorites));
     byId('save-status').textContent = owner ? 'Registration removed.' : 'Registration saved on this device.';
@@ -228,6 +319,7 @@ const wanted = query.get('season') + '/' + query.get('team');
 const stored = favorites.flatMap(f => f.registrations).find(r => idOf(r) === wanted);
 if (stored) select(stored, false);
 else renderFavorites();
+if (!selected && query.get('add') === '1') showFinder(true);
 
 try {
   const response = await fetch(document.body.dataset.directory);

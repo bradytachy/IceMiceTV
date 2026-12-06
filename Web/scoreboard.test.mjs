@@ -10,9 +10,25 @@ test('Watch and Scores share native tab navigation and keep the release pinned',
     const html = await response.text();
     assert.ok(html.includes('href="'+path+'" aria-current="page"'));
     for (const other of ['/','/watch','/scores']) assert.ok(html.includes('href="'+other+'"'));
+    assert.ok(html.includes('id="fullscreen"') && html.includes('/shell.js'));
+    assert.equal(html.includes('id="layout"'), path === '/watch');
     if (path === '/watch') for(const value of ['Rink A','Rink B','Automatic','Side by Side','Stacked','/r/v1.5.0/catalog.js']) assert.ok(html.includes(value));
     if (path === '/scores') for(const id of ['add','find','reload','favorite-list','selection']) assert.ok(html.includes('id="'+id+'"'));
   }
+});
+
+test('box adapter keeps published periods, team saves, and separate goalie shifts', async () => {
+  const box = {visitor:{shotsOnGoal:{total:3,periods:[0,1,2]},saves:0},home:{roster:{goalies:[
+    {name:'Goalie 1',stats:{minutes:'20:00',decision:'W',on:'12:00 1ST',off:'04:00 2ND'}},
+    {name:'Goalie 2',stats:{minutes:'16:00',goalsAgainst:0,shutouts:0}},
+    {stats:{minutes:'—'}},
+  ]}}};
+  const data = await (await scoreboardAPI('box',1,2,async () => Response.json(box))).json();
+  assert.deepEqual(data.away, {shots:3,periods:[0,1,2],saves:0,goalies:[]});
+  assert.deepEqual(data.home.goalies, [
+    {name:'Goalie 1',saves:null,against:null,goals:null,minutes:'20:00',decision:'W',on:'12:00 1ST',off:'04:00 2ND'},
+    {name:'Goalie 2',saves:null,against:null,goals:0,minutes:'16:00',shutouts:0},
+  ]);
 });
 
 test('team cards select real finals and the next game and ignore unrelated, duplicate and postponed games', async() => {

@@ -1,6 +1,5 @@
 'use strict';
 const get = id => document.getElementById(id);
-const room = get('watch-room');
 const board = get('rink-board');
 const dialog = get('chooser');
 const key = 'icemicetv.web.watch.v1';
@@ -33,6 +32,7 @@ function paint(pane) {
   panel.querySelector('.rink-status').textContent = rink?.place || 'No rink selected';
   panel.querySelector('.rink-title').textContent = rink?.venue || 'Choose a rink to start.';
   panel.querySelector('.rink-detail').textContent = rink?.surface || '';
+  panel.querySelector('.rink-detail').hidden = !rink?.surface;
   const player = panel.querySelector('.player-link');
   player.hidden = !rink;
   if (rink) player.href = 'https://watch.livebarn.com/en/video/' + rink.id + '/live';
@@ -41,6 +41,7 @@ function paint(pane) {
   panel.querySelector('.clear').hidden = !rink;
 }
 let editing = 'A';
+let lastLookup = 0;
 function list() {
   const words = normalize(get('rink-search').value).trim().split(/\s+/).filter(Boolean);
   const favorites = read('icemicetv.favorites', read('icemice.favorites', read('rinkguide.favorites', [])));
@@ -59,10 +60,12 @@ function list() {
     button.onclick = () => { picks[editing] = rink; paint(editing); persist(); dialog.close(); };
     return button;
   }));
+  return matches.length;
 }
 for (const pane of ['A','B']) {
   const panel = get('pane-' + pane);
   panel.querySelector('.choose').onclick = () => {
+    lastLookup++;
     editing = pane;
     get('choose-title').textContent = 'Choose a rink for ' + pane;
     get('rink-search').value = '';
@@ -84,7 +87,7 @@ for (const pane of ['A','B']) {
       event.preventDefault();
     }
   };
-  panel.querySelector('.clear').onclick = () => { picks[pane] = null; paint(pane); persist(); };
+  panel.querySelector('.clear').onclick = () => { lastLookup++; picks[pane] = null; paint(pane); persist(); };
   paint(pane);
 }
 if (params.has('surface') && ['A','B'].includes(paneFromLink)) {
@@ -95,13 +98,6 @@ get('saved-only').onchange = list;
 get('layout').value = layout;
 board.dataset.layout = layout;
 get('layout').onchange = event => { layout = event.target.value; board.dataset.layout = layout; persist(); };
-const full = get('fullscreen');
-full.hidden = !room.requestFullscreen;
-full.onclick = async () => {
-  try { if (document.fullscreenElement) await document.exitFullscreen(); else await room.requestFullscreen(); }
-  catch { full.hidden = true; }
-};
-document.addEventListener('fullscreenchange', () => { full.textContent = document.fullscreenElement ? 'Exit Full Screen' : 'Full Screen'; });
 
 const suggested = params.get('rink');
 if (suggested && !params.has('surface')) {
@@ -112,9 +108,9 @@ if (suggested && !params.has('surface')) {
 }
 
 const shortcuts = read('icemicetv.web.score-teams.v1', []);
-let lastLookup = 0;
+const target = () => get('team-pane').querySelector('input:checked').value;
 for (const favorite of Array.isArray(shortcuts) ? shortcuts : []) {
-  if (!favorite || !Array.isArray(favorite.registrations) || !favorite.registrations.length) continue;
+  if (typeof favorite?.name !== 'string' || !Array.isArray(favorite.registrations)) continue;
   const registrations = favorite.registrations.filter(r => Number.isSafeInteger(r?.season) && Number.isSafeInteger(r?.team));
   if (!registrations.length) continue;
   const button = document.createElement('button');
@@ -122,14 +118,14 @@ for (const favorite of Array.isArray(shortcuts) ? shortcuts : []) {
   button.type = 'button';
   button.onclick = async () => {
     const lookup = ++lastLookup;
-    const pane = get('team-pane').value;
+    const pane = target();
     get('team-notice').textContent = 'Looking up the next game…';
     const results = await Promise.allSettled(registrations.map(async r => {
       const response = await fetch('/api/team/' + r.season + '/' + r.team);
       if (!response.ok) throw Error();
       return (await response.json()).next;
     }));
-    if (lookup !== lastLookup || get('team-pane').value !== pane || dialog.open) return;
+    if (lookup !== lastLookup || target() !== pane || dialog.open) return;
     const next = results.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value)
       .sort((a,b) => Number(b.state === 'live')-Number(a.state === 'live') || Date.parse(a.time)-Date.parse(b.time))[0];
     if (!next?.location) {
@@ -137,10 +133,15 @@ for (const favorite of Array.isArray(shortcuts) ? shortcuts : []) {
         'Schedule unavailable. Choose a rink to watch.' : 'No upcoming rink listed. Choose a rink to watch.';
       return;
     }
-    get('team-notice').textContent = next.location;
+    const place = [next.location, next.sheet].filter(Boolean).join(' · ');
+    get('team-notice').textContent = place;
     get('pane-' + pane).querySelector('.choose').click();
-    get('rink-search').value = next.location;
-    list();
+    get('rink-search').value = [next.location, next.sheet].filter(Boolean).join(' ');
+    if (!list() && next.sheet) {
+      get('team-notice').textContent = place + ' · Published sheet not matched; confirm a rink.';
+      get('rink-search').value = next.location;
+      list();
+    }
   };
   get('team-shortcuts').append(button); get('watch-teams').hidden = false;
 }

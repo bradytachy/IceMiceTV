@@ -1,21 +1,53 @@
-.scoreboard {max-width:1320px;margin:auto;padding:20px 24px 45px}
-.scores-toolbar {margin-bottom:18px}.scores-toolbar h1 {margin:0;font-size:26px;letter-spacing:-.035em}
-.scoreboard h2 {font-size:17px;margin:0 0 10px}
-#favorite-list {display:grid;gap:12px}.favorite-card,#selection,#finder,.empty {background:#fff;border:1px solid #cbd2d9;border-radius:9px;padding:16px 18px}
-.card-head {justify-content:space-between}.card-head h2,.card-head h3 {margin:0;font-size:17px}
-.favorite-card .identity p,#competition {color:#576571;font-size:13px;margin:3px 0}
-.game-section {border-top:1px solid #dfe4e8;padding-top:10px;margin-top:12px}
-.game-section h4 {font-size:14px;margin:0 0 5px}.game-section p {margin:4px 0;color:#586570}
-.game-row {display:flex;gap:12px;justify-content:space-between;align-items:center;border-top:1px solid #e6eaed;padding:7px 0}
-.game-row:first-of-type {border:0}.game-row strong {font-weight:600}.game-row small {display:block;color:#526370}.game-row a {white-space:nowrap}
-#finder {margin:0 0 18px;max-width:760px}#finder label {display:block;margin:10px 0 4px}
-#matches {display:grid;max-height:17rem;overflow:auto;gap:4px}#matches:not(:empty) {margin-bottom:12px}.team-choice {text-align:left}.team-choice small {display:block;color:#566673}
-#lookup-status,#save-status {color:#586570;font-size:13px}#save-status:empty {display:none}
-#selection .card-head {margin:14px 0}.score-controls {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-#games {display:block;width:100%;height:68vh;min-height:320px;border:0;border-top:1px solid #d5dce0;margin-top:12px}
-.empty p {margin:2px 0 14px;color:#536471}
-@media(prefers-color-scheme:dark){body {color:#ecf1f5;background:#1c2025;color-scheme:dark}.favorite-card,#finder,#selection,.empty {background:#292e34;border-color:#404951}.scoreboard button,.scoreboard select,.scoreboard .ui-button {background:#3b444d;color:#edf2f6;border-color:#56616e}.scoreboard input{background:#20252a;color:#edf2f6}.scoreboard a{color:#93dcd4}.scoreboard small,.scoreboard p,#competition,#save-status,#lookup-status,.favorite-card .identity p {color:#b8c3ca}.game-section,.game-row {border-color:#40484e}}
-@media(max-width:600px){.scoreboard{padding:14px 12px}.scores-toolbar .actions{margin-left:0}.favorite-card{padding:13px}.game-row{align-items:start;gap:6px}.scores-toolbar{gap:8px 16px}}
-
-.team-widget {margin-top:10px}.team-widget iframe {display:block;width:100%;height:150px;border:0;margin-top:6px}
-#team-summary .favorite-card {border:0;padding:0;margin:12px 0}
+:root:has(.scores-page) {background:#303030;color-scheme:dark}
+.scores-page {--canvas:#303030;--card:#1a1a1a;--line:#393939;--subtle:#adadad;color:#e2e2e2;background:var(--canvas);height:100dvh;display:flex;flex-direction:column}
+.scores-page > header {flex:none}
+.scoreboard {display:flex;flex-direction:column;flex:1;min-height:0}
+.scores-toolbar {flex:none;justify-content:space-between;padding:16px 24px 15px;background:var(--canvas)}
+.scores-toolbar h1 {margin:0;font-size:25px;line-height:1.4;letter-spacing:-.025em}
+.scores-scroll {min-height:0;flex:1;overflow:auto;padding:0 24px 20px;scrollbar-gutter:stable}
+.scoreboard :is(button,select,.ui-button) {background:#595959;border-color:transparent;color:#f1f1f1;padding:2px 9px;font-size:13px;line-height:1.2;box-shadow:inset 0 1px #ffffff2b}
+.scoreboard :is(button,.ui-button):hover {background:#707070}
+.scores-toolbar button {background:#666}
+.scoreboard a:not(.ui-button) {color:#b6d8df}
+.scoreboard h2 {font-size:16px;margin:0 0 10px}
+#favorite-list {display:grid;gap:12px}
+.favorite-card,#selection,#finder,.empty {background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px 12px;min-width:0;overflow-wrap:anywhere}
+.card-head {justify-content:space-between}.card-head h2,.card-head h3 {margin:0;font-size:19px;line-height:1.3}
+#competition {color:var(--subtle);font-size:13px;margin:3px 0}
+.favorite-card > .card-head {border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:9px}
+.game-section + .game-section {margin-top:10px}
+.game-section h4 {font-size:14px;margin:0 0 3px}
+.game-section p {margin:3px 0;color:var(--subtle);font-size:13px}
+.game-row + .game-row {margin-top:9px}
+.game-result {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.game-result strong {display:block;font-weight:650;font-size:16px;line-height:1.3}
+.game-result small,.stat-lines {display:block;color:var(--subtle);font-size:13px;line-height:1.25}
+.game-result small {margin-top:2px}
+.game-result .ui-button {white-space:nowrap;justify-self:end}
+.stat-lines {margin-top:5px}
+.find-rink {display:inline-block;font-size:12px;margin-top:3px}
+#finder {margin:0 0 12px;max-width:760px}
+#finder label,#edit-favorite label {display:grid;gap:3px;margin:8px 0}
+.scoreboard input {background:#252525;color:#eee;border:1px solid #575757;border-radius:6px;padding:6px 8px;min-width:0;width:100%}
+#matches {display:grid;max-height:17rem;overflow:auto;gap:4px}
+#matches:not(:empty) {margin-bottom:8px}
+.team-choice {text-align:left}.team-choice small {display:block;color:#dedede}
+#lookup-status,#save-status,#edit-status,.empty p {color:var(--subtle);font-size:13px}
+:is(#save-status,#edit-status):empty {display:none}
+#selection .card-head {margin:10px 0}
+.score-controls {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.score-controls select {max-width:100%}
+#edit-favorite {max-width:560px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+#edit-favorite .actions {justify-content:flex-end}
+#games {display:block;width:100%;height:68vh;min-height:320px;border:0;border-top:1px solid var(--line);margin-top:10px}
+.team-widget {margin-top:6px;font-size:13px}
+.team-widget iframe {display:block;width:100%;height:150px;border:0;margin-top:4px}
+#team-summary .favorite-card {border:0;padding:0;margin:10px 0}
+@media(max-width:600px) {
+  .scores-toolbar {padding:10px 12px}
+  .scores-scroll {padding:0 12px 14px;scrollbar-gutter:auto}
+  .favorite-card,#finder,#selection,.empty {padding:10px 12px}
+  .favorite-card .actions {margin-left:0}
+  .game-result {gap:4px 7px;align-items:start}
+}
+@media(max-width:370px) { .scores-toolbar .actions {margin-left:0} }

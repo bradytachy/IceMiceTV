@@ -4,7 +4,11 @@ Open the [browser edition](https://icemicetv.bradytachy.com/) and use the same G
 
 **Watch** has Rink A and Rink B. Choose a surface from the guide or either pane. Automatic, Side by Side and Stacked layouts and both rink selections are saved in this browser. Open each LiveBarn player using your subscription. LiveBarn requires a top-level player window. Playback and audio controls are in that window. Full Screen expands the browser board.
 
-**Scores** opens to favorite-team cards with the next scheduled game, recent finals and links to official box scores. Public GameSheet data supplies scores and any available shots and goalie totals. If the data feed is unavailable, each saved registration shows GameSheet’s official team-filtered scoreboard and a direct link to the box scores. Find Scores and Add Favorite open the team directory. Select a team and save its registration. To group another competition with an existing team, select its registration and choose the favorite under Save registration to. All Games opens a registration and its official schedule. Browser favorites are stored on this device.
+**Scores** opens to favorite-team cards with the next scheduled game, recent finals and links to official box scores. Public GameSheet data supplies scores and any available shots and goalie totals. If the data feed is unavailable, each saved registration shows GameSheet’s official team-filtered scoreboard and a direct link to the box scores. Find Scores and Add Favorite open the team directory. Select a team and save its registration. Use Competitions to switch or link registrations; existing registrations stay grouped under one favorite. Edit allows a display name and optional public Crossbar team schedule link. The link opens the official schedule; the browser does not yet import its fixtures. All Games opens a registration and its official schedule. Browser favorites are stored on this device and appear on Guide and Watch.
+
+## Preview locally without publishing
+
+Run `node Web/preview.mjs --demo` from the repository root, then open `http://127.0.0.1:8742/`. This loopback-only preview uses the bundled Guide and synthetic teams and games. Omit `--demo` for an unseeded preview with upstream feeds disabled, or give another port with `--port=8743`. Browser storage is separate per origin and port; the demonstration seeds an empty profile only. Stop with Control-C.
 
 ## Publish on the domain
 

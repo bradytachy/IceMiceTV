@@ -1,5 +1,7 @@
 const host = 'https://gamesheetstats.com';
 const integer = value => /^(0|[1-9]\d*)$/.test(String(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+const publishedText = value => typeof value === 'string' && value.trim() && !/^(?:[-–—]+|n\/a|not available|unknown)$/i.test(value.trim()) ? value.trim() : '';
+const clock = value => /^(?:\d+:)?\d{1,3}:[0-5]\d(?:\s+(?:[1-4](?:ST|ND|RD|TH)|OT))?$/i.test(publishedText(value)) ? value.trim() : '';
 
 async function publicJSON(url, fetchPublic, ttl) {
   const response = await fetchPublic(url.href, {headers: {Accept: 'application/json', 'User-Agent': 'IceMiceTV-Web'},
@@ -20,6 +22,8 @@ function gameRow(row, season, team) {
   if (final && (awayGoals === null || homeGoals === null)) return null;
   return {season, id, state: final ? 'final' : live ? 'live' : 'scheduled', time: row.timeStampZulu,
     location: typeof row.location === 'string' ? row.location : '', away: row.visitor.title, home: row.home.title,
+    sheet: publishedText(row.sheet), awayDivision: publishedText(row.visitor.division?.title),
+    homeDivision: publishedText(row.home.division?.title), favoriteSide: integer(row.visitor.id) === team ? 'away' : 'home',
     awayGoals, homeGoals};
 }
 async function teamBoard(season, team, fetchPublic) {
@@ -46,13 +50,22 @@ function shooting(side) {
   const shots = integer(typeof raw === 'object' && raw ? raw.total : raw);
   const roster = side.roster?.goalies;
   const goalies = (Array.isArray(roster) ? roster : []).flatMap(player => {
+    if (!player || typeof player !== 'object') return [];
     const stats = player.stats || player;
     const saves = integer(stats.saves), against = integer(stats.shotsAgainst), goals = integer(stats.goalsAgainst);
-    const name = player.name || [player.firstName,player.lastName].filter(Boolean).join(' ');
-    if (!name || [saves,against,goals].every(v => v === null)) return [];
-    return [{name, saves, against, goals}];
+    const name = publishedText(player.name) || [player.firstName, player.lastName].map(publishedText).filter(Boolean).join(' ');
+    const minutes = clock(stats.minutes ?? stats.timeOnIce) || integer(stats.minutes);
+    const decision = publishedText(stats.decision);
+    const on = clock(stats.on), off = clock(stats.off), shutouts = integer(stats.shutouts);
+    if ([saves, against, goals, minutes, shutouts].every(v => v === null) && !decision && !on && !off) return [];
+    return [{name: name || 'Goalie', saves, against, goals, ...(minutes !== null && {minutes}),
+      ...(decision && {decision}), ...(on && {on}), ...(off && {off}), ...(shutouts !== null && {shutouts})}];
   });
-  return {shots: shots === 0 && integer(side.goals) > 0 ? null : shots, goalies};
+  const rawPeriods = raw?.periods;
+  const periods = Array.isArray(rawPeriods) ? rawPeriods.map(integer) : [];
+  const saves = integer(side.saves);
+  return {shots: shots === 0 && integer(side.goals) > 0 ? null : shots, goalies,
+    ...(saves !== null && {saves}), ...(periods.length && periods.some(v => v !== null) && {periods})};
 }
 export async function scoreboardAPI(kind, season, id, fetchPublic) {
   try {

@@ -16,16 +16,17 @@ class Element {
   setAttribute(key, value) { this[key] = value; }
   getAttribute(key) { return this[key] || null; }
   addEventListener(name, fn) { this.events[name] = fn; }
-  trigger(name) { this.events[name]({target: this}); }
+  trigger(name) { this.events[name]({target: this, preventDefault() {}}); }
 }
-async function browser({search = '', data = events, storage = new Map()} = {}) {
+async function browser({search = '', data = events, storage = new Map(), scores} = {}) {
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const get = name => { assert.ok(elements.has(name), name); return elements.get(name); };
   const recorded = [];
   await vm.runInNewContext('(async () => {' + script + '\n})()', {
     document: {body: {dataset: {directory: '/r/v1.5.0/teams.json'}}, getElementById: get, createElement: () => new Element()},
     Option: class { constructor(text, value, unused, selected) { Object.assign(this, {text, value, selected}); } },
-    fetch: async () => data ? Response.json({events: data}) : new Response('', {status: 503}),
+    fetch: async path => path.startsWith('/api/') && scores ? scores(path) :
+      data ? Response.json({events: data}) : new Response('', {status: 503}),
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     location: {search}, history: {replaceState: (a, b, url) => recorded.push(url)}, URL, URLSearchParams,
   });
@@ -68,4 +69,34 @@ test('favorite card offers the team-filtered official ticker when the summary fe
   assert.equal(frame.hostname,'gamesheetstats.com');
   assert.equal(frame.pathname,'/seasons/17096/ticker');
   assert.equal(frame.searchParams.get('filter[team]'),'604602');
+  const words = element => [element.textContent, ...element.children.map(words)].filter(Boolean).join(' ');
+  assert.match(words(get('favorite-list')), /Schedule unavailable.*Finals unavailable/);
+});
+
+test('cards show divisions, separate goalie fields, real zero, missing and unavailable states', async () => {
+  const storage = new Map([['icemicetv.web.score-teams.v1', JSON.stringify([{name:'Preview team',
+    registrations:[{season:1,team:2,name:'Preview team',division:'U12',event:'Preview competition'}]}])]]);
+  const base = {season:1,time:'2026-12-02T20:00:00Z',away:'Preview team',home:'Preview opponent',favoriteSide:'away',awayGoals:1,homeGoals:0};
+  const {get} = await browser({storage,scores:async path => {
+    if (path.startsWith('/api/team')) return Response.json({next:{...base,id:4,location:'Preview arena',sheet:'Sheet 2'},
+      finals:[1,2,3].map(id => ({...base,id}))});
+    if (path.endsWith('/1')) return Response.json({away:{shots:1,saves:2,periods:[1,0,0],goalies:[
+      {name:'Goalie 1',against:2,saves:2,goals:0,minutes:'36:00',decision:'W',on:'12:00 1ST',off:'00:00 3RD'}]},home:{shots:2,periods:[1,1,0]}});
+    if (path.endsWith('/2')) return Response.json({away:{shots:null},home:{shots:null}});
+    return new Response('',{status:503});
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  const words = element => [element.textContent, ...element.children.map(words)].filter(Boolean).join(' ');
+  const card = get('favorite-list').children[0], output = words(card);
+  for (const value of ['Preview arena · Sheet 2','U12','Box score','Shots on goal · for 1 · against 2',
+    'Team saves · 2 of 2 (100.0%)','Shots by period','Goals against 0','Minutes 36:00','Decision W',
+    'On 12:00 1ST','Off 00:00 3RD','No shot or goalie stats were published','Shot and goalie stats unavailable']) {
+    assert.ok(output.includes(value), value);
+  }
+  card.children[0].children[1].children.at(-1).trigger('click');
+  get('favorite-name').value = 'Renamed preview team';
+  get('club-schedule').value = 'https://example.org/team/2';
+  get('edit-favorite').trigger('submit');
+  assert.match(words(get('favorite-list')), /Renamed preview team Club schedule/);
+  assert.equal(JSON.parse(storage.get('icemicetv.web.score-teams.v1'))[0].clubScheduleURL,'https://example.org/team/2/games');
 });

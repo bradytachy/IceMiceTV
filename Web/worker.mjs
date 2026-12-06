@@ -118,21 +118,29 @@ async function remoteAsset(origin, tag, name, fetchPublic, cache) {
   return response;
 }
 
-function navigation(tag, page) {
-  const link = (path, label) => '<a href="' + path + '"' +
-    (page === path ? ' aria-current="page"' : '') + '>' + label + '</a>';
+function downloadLink(tag) {
   const version = tag.slice(1);
   const zip = github + '/releases/download/' + tag + '/IceMiceTV-' + version + '-macOS.zip';
+  return '<a class="download" href="' + zip + '">Download for Mac · ' + version + '</a>';
+}
+
+function navigation(page) {
+  const link = (path, label) => '<a href="' + path + '"' +
+    (page === path ? ' aria-current="page"' : '') + '>' + label + '</a>';
+  const layout = page === '/watch' ? '<label for="layout">Layout</label><select id="layout">' +
+    '<option value="auto">Automatic</option><option value="side">Side by Side</option>' +
+    '<option value="stack">Stacked</option></select>' : '';
   return '<nav class="app-tabs" aria-label="IceMiceTV">' + link('/', 'Guide') +
-    link('/watch', 'Watch') + link('/scores', 'Scores') + '</nav><a class="download" href="' + zip +
-    '">Download for Mac · ' + version + '</a>';
+    link('/watch', 'Watch') + link('/scores', 'Scores') + '</nav><div class="shell-controls">' + layout +
+    '<button id="fullscreen" type="button" hidden' + (page === '/watch' ?
+      ' title="Expand the Watch board. LiveBarn video opens separately."' : '') + '>Full Screen</button></div>';
 }
 
 function watchPane(pane) {
   return `<section class="rink-pane" id="pane-${pane}" aria-label="Rink ${pane}">
-    <div class="rink-strip"><h2>Rink ${pane}</h2><span class="rink-status">No rink selected</span>
-    <button class="choose" aria-label="Choose a rink for ${pane}">Choose a rink…</button><button hidden class="clear">Clear</button></div>
-    <div class="rink-screen"><h3 class="rink-title">Choose a rink to start.</h3><p class="rink-detail"></p>
+    <div class="rink-strip"><div class="rink-heading"><h2>Rink ${pane}</h2><span class="rink-status">No rink selected</span></div>
+    <div class="rink-controls"><button type="button" class="choose" aria-label="Choose a rink for ${pane}">Choose a rink…</button><button type="button" hidden class="clear">Clear</button></div></div>
+    <div class="rink-screen"><h3 class="rink-title">Choose a rink to start.</h3><p class="rink-detail" hidden></p>
     <a hidden class="ui-button player-link" target="_blank" rel="noopener noreferrer">Open LiveBarn player ↗</a>
     <p hidden class="player-note">Playback and sign-in open in a separate window.</p></div></section>`;
 }
@@ -141,10 +149,12 @@ function guideHTML(html, tag) {
   // The guide markup and its scripts come from the same published tag. Keep its
   // relative asset links together even if a release lands while a page is open.
   const base = '<base href="/r/' + tag + '/">';
-  const nav = navigation(tag, '/');
+  const nav = navigation('/');
   const originalNav = /<nav\b[^>]*class=["']score-links["'][^>]*>[\s\S]*?<\/nav>/i;
-  html = html.replace('</head>', '<link rel="stylesheet" href="/shell.css"><script defer src="/guide-watch.js"></script></head>');
+  html = html.replace('</head>', '<link rel="stylesheet" href="/shell.css"><script defer src="/shell.js"></script><script defer src="/guide-watch.js"></script></head>');
   html = html.replace(/<head\b[^>]*>/i, '$&' + base);
+  html = html.replace(/<body\b/i, '$& data-page="guide"');
+  html = html.replace(/<\/main>/i, '<div class="download-footer">' + downloadLink(tag) + '</div>$&');
   return originalNav.test(html) ? html.replace(originalNav, nav) : html.replace(/<body\b[^>]*>/i, '$&' + nav);
 }
 
@@ -154,7 +164,7 @@ async function route(request, env, fetchPublic, cache, ctx) {
   if (pathname === '/favicon.ico') return new Response(null, {status: 204});
   const api = pathname.match(/^\/api\/(team|box)\/([1-9]\d{0,8})\/([1-9]\d{0,9})$/);
   if (api) return scoreboardAPI(api[1], Number(api[2]), Number(api[3]), fetchPublic);
-  if (['/scores.js','/scores.css','/shell.css','/watch.js','/guide-watch.js'].includes(pathname)) {
+  if (['/scores.js','/scores.css','/shell.css','/shell.js','/watch.js','/guide-watch.js'].includes(pathname)) {
     return staticFile(origin, env, pathname);
   }
   const match = pathname.match(/^\/r\/(v\d+\.\d+\.\d+)\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[\w]+)$/);
@@ -179,7 +189,8 @@ async function route(request, env, fetchPublic, cache, ctx) {
   if (pathname === '/scores' || pathname === '/watch') {
     const template = await staticFile(origin, env, pathname + '.html');
     if (!template.ok) throw new Error('Scores template unavailable');
-    html = (await template.text()).replaceAll('__TAG__', tag).replace('<!-- navigation -->', navigation(tag, pathname));
+    html = (await template.text()).replaceAll('__TAG__', tag).replace('<!-- navigation -->', navigation(pathname))
+      .replace('<!-- download -->', '<div class="download-footer">' + downloadLink(tag) + '</div>');
     if (pathname === '/watch') html = html.replace('<!-- panes -->', ['A','B'].map(watchPane).join(''));
   } else {
     if (guide) html = guideHTML(guide, tag);

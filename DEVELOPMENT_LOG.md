@@ -1,5 +1,18 @@
 # IceMiceTV development log
 
+## December 6, 2026 — Native v1.5.0 web restoration
+
+Started local branch `feature/native-v150-web-parity` from clean recovery checkpoint `ec0c330`. Reviewed all four private native screenshots, including the two scroll positions of Scores. The images and personal content stay outside the repository.
+
+Plan: restore the compact shared header, reuse the tagged Guide and populate its team shortcuts from existing browser favorites, adapt the Watch board without implying control of external video, and restyle Scores as full-width compact cards with explicit provider failure states. Keep existing storage keys and links; show club links and optional statistics only when supplied. Verify desktop/mobile with synthetic fixtures and keep captures private. No provider API investigation or production changes in this phase.
+
+Implementation checkpoint: the web-only header, Guide shortcuts, dual-rink board and Scores cards are in place. No native or tagged resources changed. The recovered web code had no Crossbar schedule reader; this pass adds a browser-local public club-link field while retaining linked GameSheet registrations. Live schedule import remains separate.
+
+- **Changed:** `Web/worker.mjs`, `Web/public/{shell.css,shell.js,guide-watch.js,watch.html,watch.js,scores.html,scores.css,scores.js}` for navigation, layout, and interactions; `Web/scoreboard.mjs` forwards optional published metadata through the existing endpoints. `Web/preview.mjs` and `Web/README.md` provide a loopback-only fixture preview. `Web/{scoreboard,scores}.test.mjs` cover the new states without private data.
+- **Verified locally:** 16 web tests, shared Guide and Scores fixture checks, the offline Chromium journey, the loopback route/asset smoke, and a Wrangler dry run. Headless Chromium at 1470×923 and 390×844 showed all tabs without horizontal overflow. Checked the fixed Scores toolbar through scrolling, right-aligned box scores, absent versus unavailable stats, and the independent A/B favorite-to-rink flow. Eight comparison captures (Guide, Watch, Scores top and bottom at both widths) are private, outside Git, and use synthetic data. No Safari-device or subscriber playback sign-off.
+- **Remaining:** existing sampled GameSheet 503s were not investigated or re-probed; cards preserve the official links and ticker fallback. Missing fields remain missing, and optional field rendering is verified with fixtures, not claimed as live provider coverage. Watch still uses catalog filtering for schedule locations; native-grade alias resolution and remembered sheets remain a separate task. Crossbar fixture import, cross-provider reconciliation, and standalone league/tournament favorites are outside this visual pass. LiveBarn video stays in its official window; Full Screen expands IceMiceTV only.
+- **Next:** review local preview/captures, then approve any visual adjustments. Address provider-backed schedules and broader functional parity separately. No commit, push or deployment of this UI pass; Cloudflare production and the recovery checkpoint remain unchanged.
+
 ## December 6, 2026 — Production Worker recovery
 
 - **Design authority:** installed macOS v1.5.0 (build 150), corresponding to tag `v1.5.0` at `a771abf`. The recovered website is a compatibility baseline, not the design to reproduce.
