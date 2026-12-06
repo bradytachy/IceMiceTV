@@ -11,6 +11,8 @@ class Element {
   constructor() { this.children = []; this.events = {}; this.value = ''; this.hidden = false; }
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children = items; this.value = items.find(item => item.selected)?.value ?? items[0]?.value ?? ''; }
+  focus() {}
+  removeAttribute(key) { delete this[key]; }
   setAttribute(key, value) { this[key] = value; }
   getAttribute(key) { return this[key] || null; }
   addEventListener(name, fn) { this.events[name] = fn; }
@@ -41,7 +43,7 @@ test('search, open a box-score widget, deliberately group two registrations, swi
   get('matches').children[1].trigger('click');
   get('save-to').value = '0';
   get('save').trigger('click');
-  assert.equal(get('favorite-list').children.length, 1);
+  assert.equal(get('favorites').hidden, true);
   assert.equal(get('competition-list').children.length, 2);
   get('competition-list').value = '17096/604602';
   get('competition-list').trigger('change');
@@ -50,5 +52,20 @@ test('search, open a box-score widget, deliberately group two registrations, swi
   assert.match(restored.get('games').src, /^https:\/\/gamesheetstats.com\/seasons\/16881\/games/);
   assert.equal(restored.get('competition-list').children.length, 2);
   restored.get('save').trigger('click');
+  restored.get('back-home').trigger('click');
+  assert.equal(restored.get('favorites').hidden, false);
   assert.equal(restored.get('favorite-list').children.length, 1);
+});
+
+test('favorite card offers the team-filtered official ticker when the summary feed is unavailable', async () => {
+  const storage = new Map();
+  storage.set('icemicetv.web.score-teams.v1', JSON.stringify([{name:'SHAW', registrations:[
+    {season:17096, team:604602, name:'SHAW', division:'Pee Wee', event:'Sun Prairie'}]}]));
+  const {get} = await browser({storage,data:null});
+  await new Promise(resolve => setImmediate(resolve));
+  const url = node => (node.src || '').includes('/ticker?') ? node.src : node.children.map(url).find(Boolean);
+  const frame = new URL(url(get('favorite-list')));
+  assert.equal(frame.hostname,'gamesheetstats.com');
+  assert.equal(frame.pathname,'/seasons/17096/ticker');
+  assert.equal(frame.searchParams.get('filter[team]'),'604602');
 });

@@ -24,11 +24,45 @@ async function publicFetch(url, options) {
 }
 const production = process.argv.includes('--production');
 let origin = 'https://icemicetv.bradytachy.com';
+// Run click-through checks only in the local test server's disposable browser profile.
+function exerciseControls() {
+  let attempt = 0;
+  const poll = setInterval(() => {
+    if (++attempt > 50) { clearInterval(poll); return; }
+    if (location.pathname === '/') {
+      const venue = document.querySelector('#list details');
+      if (!venue) return;
+      venue.open = true;
+      if (!venue.querySelector('a[href^="/watch?pane=A&surface="]') ||
+          !venue.querySelector('a[href^="/watch?pane=B&surface="]')) return;
+    } else {
+      const board = document.getElementById('rink-board');
+      const pane = document.getElementById('pane-A');
+      if (!pane?.querySelector('.choose').onclick) return;
+      pane.querySelector('.choose').click();
+      const search = document.getElementById('rink-search');
+      search.value = 'Ice'; search.dispatchEvent(new Event('input'));
+      const match = document.querySelector('#rink-options button');
+      if (!match) return;
+      match.click();
+      const layout = document.getElementById('layout');
+      layout.value = 'stack'; layout.dispatchEvent(new Event('change'));
+      const saved = JSON.parse(localStorage.getItem('icemicetv.web.watch.v1'));
+      if (board.dataset.layout !== 'stack' || !saved.A || !saved.B ||
+          !pane.querySelector('.player-link').href.endsWith('/'+saved.A+'/live')) return;
+    }
+    document.body.dataset.controlsPassed = 'yes'; clearInterval(poll);
+  }, 60);
+}
 const server = production ? null : createServer(async (req, res) => {
   try {
     const response = await serve(new Request(new URL(req.url, origin)), env, publicFetch, null);
     res.writeHead(response.status, Object.fromEntries(response.headers));
-    res.end(Buffer.from(await response.arrayBuffer()));
+    const url = new URL(req.url, origin);
+    if (url.searchParams.has('test-controls') && ['/', '/watch'].includes(url.pathname)) {
+      const code = '<script>(' + exerciseControls.toString() + ')();</script>';
+      res.end((await response.text()).replace('</body>', code + '</body>'));
+    } else res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500).end(); }
 });
 if (server) {
@@ -46,7 +80,7 @@ async function render(path) {
   return stdout;
 }
 try {
-  const {tag, venues, competitions} = await checkSite(origin);
+  const {tag, venues, competitions, exampleRink} = await checkSite(origin);
   if (production && process.env.EXPECTED_TAG) assert.equal(tag, process.env.EXPECTED_TAG);
   const directory = await fetch(origin + '/r/' + tag + '/teams.json');
   const {events} = await directory.json();
@@ -55,11 +89,21 @@ try {
   const guide = await render('/');
   assert.match(guide, /id="summary">[\d,.\s]+ venues · [\d,.\s]+ surfaces</);
   assert.match(guide, /class="fav"/);
+  const watch = await render('/watch?pane=B&surface=' + exampleRink.id);
+  assert.ok(watch.includes('class="rink-status"') && watch.includes('class="rink-detail"'), 'Watch must render the board');
+  assert.ok(watch.includes('https://watch.livebarn.com/en/video/' + exampleRink.id + '/live'), 'Watch must provide the official player');
+  if (!production) {
+    for (const path of ['/?test-controls', '/watch?test-controls']) {
+      assert.match(await render(path), /<body[^>]*data-controls-passed="yes"/, 'Guide/Watch click-through failed at ' + path);
+    }
+  }
+  const home = await render('/scores');
+  assert.ok(home.includes('Favorite teams') && home.includes('Add Favorite'), 'Scores must open on favorites');
   const scores = await render('/scores?season=' + event.id + '&team=' + team.id);
   const widget = new URL('https://gamesheetstats.com/seasons/' + event.id + '/games');
   widget.searchParams.set('filter[team]', team.id);
   assert.ok(scores.includes('src="' + widget.href + '"'), 'Scores must open the selected GameSheet registration');
-  console.log('PASS Chrome rendered ' + origin + ' (' + tag + '), ' + venues + ' venues and the selected GameSheet widget from ' + competitions + ' competitions.');
+  console.log('PASS Chrome rendered ' + origin + ' (' + tag + '), ' + venues + ' venues, both Watch panes and the selected GameSheet widget from ' + competitions + ' competitions.');
 } finally {
   server?.closeAllConnections();
   server?.close();

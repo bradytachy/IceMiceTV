@@ -1,8 +1,10 @@
 # IceMiceTV in a browser
 
-Open the browser edition at [icemicetv.bradytachy.com](https://icemicetv.bradytachy.com). Open **Venue guide** to search rinks, save a venue, and open the official LiveBarn players in windows A and B. Sign in directly with LiveBarn using your own subscription. The Mac app also supports both players in one fullscreen window.
+Open the [browser edition](https://icemicetv.bradytachy.com/) and use the same Guide, Watch and Scores navigation as on the Mac.
 
-Open **Scores** to find a team by name, division or competition. Choose a registration to view its GameSheet schedule, finals and published box scores. **Save registration** remembers the team in this browser. To group another tournament with that team, choose the registration, select the existing favorite under **Save registration to**, and save. Use **Competition** to switch between its registrations. GameSheet controls which goalie details a league publishes. The Mac app provides its native per-final goalie summary.
+**Watch** has Rink A and Rink B. Choose a surface from the guide or either pane. Automatic, Side by Side and Stacked layouts and both rink selections are saved in this browser. Open each LiveBarn player using your subscription. LiveBarn requires a top-level player window. Playback and audio controls are in that window. Full Screen expands the browser board.
+
+**Scores** opens to favorite-team cards with the next scheduled game, recent finals and links to official box scores. Public GameSheet data supplies scores and any available shots and goalie totals. If the data feed is unavailable, each saved registration shows GameSheet’s official team-filtered scoreboard and a direct link to the box scores. Find Scores and Add Favorite open the team directory. Select a team and save its registration. To group another competition with an existing team, select its registration and choose the favorite under Save registration to. All Games opens a registration and its official schedule. Browser favorites are stored on this device.
 
 ## Publish on the domain
 

@@ -1,3 +1,4 @@
+import {scoreboardAPI} from './scoreboard.mjs';
 const repository = 'bradytachy/IceMiceTV';
 const github = 'https://github.com/' + repository;
 const bundledTag = 'v1.5.0';
@@ -122,8 +123,18 @@ function navigation(tag, page) {
     (page === path ? ' aria-current="page"' : '') + '>' + label + '</a>';
   const version = tag.slice(1);
   const zip = github + '/releases/download/' + tag + '/IceMiceTV-' + version + '-macOS.zip';
-  return '<nav class="score-links" aria-label="IceMiceTV">' + link('/', 'Venue guide') +
-    link('/scores', 'Scores') + link(zip, 'Download for Mac · ' + version) + '</nav>';
+  return '<nav class="app-tabs" aria-label="IceMiceTV">' + link('/', 'Guide') +
+    link('/watch', 'Watch') + link('/scores', 'Scores') + '</nav><a class="download" href="' + zip +
+    '">Download for Mac · ' + version + '</a>';
+}
+
+function watchPane(pane) {
+  return `<section class="rink-pane" id="pane-${pane}" aria-label="Rink ${pane}">
+    <div class="rink-strip"><h2>Rink ${pane}</h2><span class="rink-status">No rink selected</span>
+    <button class="choose" aria-label="Choose a rink for ${pane}">Choose a rink…</button><button hidden class="clear">Clear</button></div>
+    <div class="rink-screen"><h3 class="rink-title">Choose a rink to start.</h3><p class="rink-detail"></p>
+    <a hidden class="ui-button player-link" target="_blank" rel="noopener noreferrer">Open LiveBarn player ↗</a>
+    <p hidden class="player-note">Playback and sign-in open in a separate window.</p></div></section>`;
 }
 
 function guideHTML(html, tag) {
@@ -132,6 +143,7 @@ function guideHTML(html, tag) {
   const base = '<base href="/r/' + tag + '/">';
   const nav = navigation(tag, '/');
   const originalNav = /<nav\b[^>]*class=["']score-links["'][^>]*>[\s\S]*?<\/nav>/i;
+  html = html.replace('</head>', '<link rel="stylesheet" href="/shell.css"><script defer src="/guide-watch.js"></script></head>');
   html = html.replace(/<head\b[^>]*>/i, '$&' + base);
   return originalNav.test(html) ? html.replace(originalNav, nav) : html.replace(/<body\b[^>]*>/i, '$&' + nav);
 }
@@ -140,7 +152,9 @@ async function route(request, env, fetchPublic, cache, ctx) {
   const {origin, pathname} = new URL(request.url);
   if (pathname === '/viewer.json') return Response.json({mac: false});
   if (pathname === '/favicon.ico') return new Response(null, {status: 204});
-  if (pathname === '/scores.js' || pathname === '/scores.css') {
+  const api = pathname.match(/^\/api\/(team|box)\/([1-9]\d{0,8})\/([1-9]\d{0,9})$/);
+  if (api) return scoreboardAPI(api[1], Number(api[2]), Number(api[3]), fetchPublic);
+  if (['/scores.js','/scores.css','/shell.css','/watch.js','/guide-watch.js'].includes(pathname)) {
     return staticFile(origin, env, pathname);
   }
   const match = pathname.match(/^\/r\/(v\d+\.\d+\.\d+)\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[\w]+)$/);
@@ -154,7 +168,7 @@ async function route(request, env, fetchPublic, cache, ctx) {
     }
     return remoteAsset(origin, tag, name, fetchPublic, cache);
   }
-  if (!['/', '/scores', '/version.json'].includes(pathname)) return textResponse('Page not found.', 404);
+  if (!['/', '/scores', '/watch', '/version.json'].includes(pathname)) return textResponse('Page not found.', 404);
   const {tag, guide} = await latestRelease(origin, fetchPublic, cache, ctx);
   const headers = {'X-IceMiceTV-Release': tag, 'X-IceMiceTV-Bundled-Release': bundledTag,
     'Referrer-Policy': 'strict-origin-when-cross-origin'};
@@ -162,10 +176,11 @@ async function route(request, env, fetchPublic, cache, ctx) {
     return textResponse(JSON.stringify({tag, release: github + '/releases/tag/' + tag}), 200, 'application/json', headers);
   }
   let html;
-  if (pathname === '/scores') {
-    const template = await staticFile(origin, env, '/scores.html');
+  if (pathname === '/scores' || pathname === '/watch') {
+    const template = await staticFile(origin, env, pathname + '.html');
     if (!template.ok) throw new Error('Scores template unavailable');
-    html = (await template.text()).replaceAll('__TAG__', tag).replace('<!-- navigation -->', navigation(tag, '/scores'));
+    html = (await template.text()).replaceAll('__TAG__', tag).replace('<!-- navigation -->', navigation(tag, pathname));
+    if (pathname === '/watch') html = html.replace('<!-- panes -->', ['A','B'].map(watchPane).join(''));
   } else {
     if (guide) html = guideHTML(guide, tag);
     else {

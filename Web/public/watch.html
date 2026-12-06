@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Watch · IceMiceTV</title><link rel="stylesheet" href="/shell.css">
+<script defer src="/r/__TAG__/catalog.js"></script><script defer src="/watch.js"></script>
+</head><body class="watch-page">
+<header class="guide-brand"><div class="brand"><img src="/r/__TAG__/mascot.png" width="38" height="38" alt=""><div class="wordmark">IceMiceTV <span>by BR4DY</span></div></div><!-- navigation --></header>
+<main id="watch-room">
+<div class="board-toolbar"><h1>Watch</h1><div class="actions"><label for="layout">Layout</label><select id="layout"><option value="auto">Automatic</option><option value="side">Side by Side</option><option value="stack">Stacked</option></select><button id="fullscreen" type="button">Full Screen</button></div></div>
+<div id="watch-teams" hidden><strong>Favorite teams</strong><label>Watch on <select id="team-pane"><option value="A">Rink A</option><option value="B">Rink B</option></select></label><div id="team-shortcuts"></div><span id="team-notice" role="status"></span></div>
+<div id="rink-board" data-layout="auto"><!-- panes --></div>
+</main>
+<dialog id="chooser"><form method="dialog"><h2 id="choose-title">Choose a rink</h2><button aria-label="Close rink chooser">Done</button></form>
+<label for="rink-search">Search venues and surfaces</label><input id="rink-search" type="search" autocomplete="off" placeholder="Rink, venue or city">
+<label class="check"><input id="saved-only" type="checkbox"> Favorite venues only</label>
+<p id="rink-count" role="status"></p><div id="rink-options"></div></dialog>
+</body></html>

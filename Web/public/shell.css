@@ -1,0 +1,47 @@
+* {box-sizing:border-box}
+:root {font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#192a37;background:#f1f3f5;color-scheme:light}
+body {margin:0}
+[hidden] {display:none!important}
+.guide-brand {position:relative;display:flex;align-items:center;justify-content:flex-start;gap:18px;flex-wrap:wrap;min-height:56px;padding:7px 18px;background:#061329;color:#f4f8fc;border-bottom:1px solid #284050}
+.guide-brand .brand {display:flex;align-items:center;gap:8px}
+.guide-brand .brand img {width:38px;height:38px;object-fit:contain}
+.guide-brand .wordmark {display:block;font:750 19px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.04em}
+.guide-brand .wordmark span {display:block;color:#9cc4ce;font-size:10px;font-weight:600;letter-spacing:.02em}
+.app-tabs {display:inline-flex;align-items:stretch;gap:1px;border:1px solid #445165;background:#172438;border-radius:7px;padding:2px}
+.app-tabs a {font:600 13px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;color:#dbe5ed;text-decoration:none;padding:5px 16px;border-radius:4px}
+.app-tabs a[aria-current="page"] {color:white;background:#45566d;box-shadow:0 1px 3px #0006}
+.app-tabs a:hover {background:#334258}
+.guide-brand .download {margin-left:auto;color:#c0d1dc;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+button,select,input {font:inherit}
+button,.ui-button,select {border:1px solid #b1bdc6;border-radius:6px;background:#fff;color:#253642;font:500 14px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;padding:6px 11px;cursor:pointer}
+button:hover,.ui-button:hover {background:#eaf0f4}
+a {color:#16556a} a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible {outline:3px solid #288ca3;outline-offset:2px}
+.ui-button {display:inline-block;text-decoration:none}
+.rink-send {display:inline-block;margin:3px 6px 3px 0;border:1px solid #a4b9ba;border-radius:6px;background:#f4faf9;padding:4px 9px;font-size:13px;font-weight:600;text-decoration:none}
+.actions,.board-toolbar,.scores-toolbar,.card-head {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.actions {margin-left:auto}
+#watch-room {background:#080e14;color:#ebf2f5;min-height:calc(100dvh - 56px);display:flex;flex-direction:column}
+.board-toolbar {padding:10px 16px;background:#132434}
+.board-toolbar h1 {font-size:18px;margin:0}.board-toolbar label {font-size:13px}
+.watch-page button,.watch-page select {background:#2a3b49;color:#edf3f6;border-color:#4d5e6b}
+.watch-page button:hover {background:#374e5c}
+#rink-board {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1;gap:2px;background:#36505b}
+#rink-board[data-layout=stack] {grid-template-columns:1fr}
+.rink-pane {min-width:0;background:#040709;display:flex;flex-direction:column}
+.rink-strip {background:#102634;padding:10px 14px;display:flex;gap:5px 10px;flex-wrap:wrap;align-items:center}
+.rink-strip h2 {margin:0;color:#8ce6df;font-size:14px}.rink-status {color:#b6c6ce;font-size:12px;flex:1}
+.rink-screen {min-height:220px;flex:1;display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;padding:28px;gap:6px}
+.rink-title {font-size:18px;color:#d2dbe0;margin:0}.rink-detail,.player-note {margin:0;color:#a4b4bf}.player-note {font-size:12px}
+.player-link {background:#a2e3d8;color:#073b39;border-color:#a2e3d8;margin:10px 0 3px}
+#watch-room:fullscreen {width:100vw;height:100vh}
+dialog {border:1px solid #b4c3ca;border-radius:12px;width:min(530px,92vw);background:#f8fafb;color:#182b35;padding:20px;box-shadow:0 16px 70px #0006}
+dialog::backdrop {background:#06111cb3}dialog form {display:flex;align-items:center;justify-content:space-between;gap:10px}dialog h2 {margin:0;font-size:20px}
+dialog label:not(.check) {display:block;margin:18px 0 4px}input[type=search] {width:100%;border:1px solid #a5b5be;border-radius:6px;padding:8px}
+dialog .check {display:block;margin:8px 0}#rink-count {font-size:13px;color:#4e626c}
+#rink-options {display:grid;gap:3px;max-height:50dvh;overflow:auto}
+#rink-options button {text-align:left;background:white;color:#203541;border-color:#cfd7de}#rink-options small {display:block;color:#536570}
+@media(max-width:760px) {#rink-board[data-layout=auto] {grid-template-columns:1fr}.guide-brand {gap:6px 11px;padding:7px 10px}.app-tabs a {padding:5px 10px}.guide-brand .download {font-size:11px}.rink-screen {min-height:185px}.rink-strip {padding:7px}}
+@media(max-width:500px) {.guide-brand .download {display:block;margin-left:0}.brand .wordmark span {font-size:9px}.board-toolbar {padding:8px}.board-toolbar .actions {gap:4px}.rink-screen {padding:12px}.rink-strip button {font-size:12px}}
+
+#watch-teams {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 16px;background:#162b36}
+#team-shortcuts {display:flex;gap:5px;flex-wrap:wrap}#team-notice {font-size:13px;color:#bdcfd3}

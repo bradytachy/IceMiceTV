@@ -20,9 +20,16 @@ export async function checkSite(origin, read = fetch) {
   assert.ok(html.includes(download), 'Mac link does not match the guide');
   const info = await (await get('/version.json', /json/)).json();
   assert.deepEqual(info, {tag, release: repo + 'tag/' + tag});
+  const watch = await (await get('/watch', /text\/html/)).text();
+  for (const [tab, path] of [['Guide','/'],['Watch','/watch'],['Scores','/scores']]) {
+    const route = 'href="' + path + '"';
+    assert.ok(html.includes(route) && watch.includes(route), tab + ' tab missing');
+  }
+  assert.ok(watch.includes('id="pane-A"') && watch.includes('id="pane-B"') && watch.includes('id="layout"') &&
+    watch.includes(base + 'catalog.js'), 'Watch board or its catalog missing');
   const scores = await (await get('/scores', /text\/html/)).text();
   assert.ok(scores.includes('data-directory="' + base + 'teams.json"') && scores.includes('id="team-search"') &&
-    scores.includes(download), 'Scores page or pinned team directory missing');
+    scores.includes(download) && scores.includes('id="find"') && scores.includes('id="add"'), 'Scores page or pinned team directory missing');
   const [catalog, directory, mascot] = await Promise.all([
     get(base + 'catalog.js', /javascript/).then(r => r.text()),
     get(base + 'teams.json', /json/).then(r => r.json()),
@@ -35,11 +42,14 @@ export async function checkSite(origin, read = fetch) {
   assert.ok(directory.events?.some(e => e.teams?.some(t => t.name && t.id)), 'Team directory is empty');
   assert.deepEqual([...new Uint8Array(mascot).slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   for (const [path, type] of [[base + 'app.js', /javascript/], [base + 'style.css', /css/],
-    ['/scores.js', /javascript/], ['/scores.css', /css/]]) {
+    ['/scores.js', /javascript/], ['/scores.css', /css/], ['/watch.js', /javascript/], ['/guide-watch.js', /javascript/], ['/shell.css', /css/]]) {
     const body = await (await get(path, type)).text();
     assert.ok(body.trim().length > 0 && !body.trimStart().startsWith('<'), path + ' has no usable asset');
   }
-  return {tag, venues: venues.length, competitions: directory.events.length};
+  const venue = venues.find(v => v.name && v.surfaces?.some(s => Number.isSafeInteger(s.id)));
+  return {tag, venues: venues.length, competitions: directory.events.length,
+    exampleRink: {name: venue.name, id: venue.surfaces.find(s => Number.isSafeInteger(s.id)).id}};
+
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

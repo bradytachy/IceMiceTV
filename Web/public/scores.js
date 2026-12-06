@@ -43,16 +43,133 @@ function renderSearch() {
     teamButton(label(r), r.event, () => select(r), selected && idOf(selected) === idOf(r))));
 }
 
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+function action(label, handler) {
+  const button = node('button', label);
+  button.type = 'button'; button.addEventListener('click', handler);
+  return button;
+}
+function link(text, url) {
+  const a = node('a', text);
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
+}
+const feeds = new Map();
+function data(path) {
+  if (!feeds.has(path)) feeds.set(path, fetch(path).then(r => {
+    if (!r.ok) throw Error('GameSheet unavailable'); return r.json();
+  }).catch(error => { feeds.delete(path); throw error; }));
+  return feeds.get(path);
+}
+function gameLine(game, final) {
+  const row = node('div', '', 'game-row');
+  const detail = node('div');
+  const score = final ? game.away + ' ' + game.awayGoals + ' – ' + game.homeGoals + ' ' + game.home :
+    (game.state === 'live' ? 'Live · ' : '') + game.away + ' at ' + game.home;
+  detail.append(node('strong', score), node('small', [new Date(game.time).toLocaleString(undefined,
+    {dateStyle:'medium', timeStyle:'short'}), game.location].filter(Boolean).join(' · ')));
+  row.append(detail, link(final ? 'Box score ↗' : 'Game details ↗',
+    'https://gamesheetstats.com/seasons/' + game.season + '/games/' + game.id));
+  if (!final && game.location) {
+    const tune = node('a', 'Find rink in Watch'); tune.href = '/watch?rink=' + encodeURIComponent(game.location);
+    detail.append(tune);
+  }
+  if (final) data('/api/box/' + game.season + '/' + game.id).then(box => {
+    for (const [key, name] of [['away',game.away],['home',game.home]]) {
+      const side = box[key];
+      if (!side) continue;
+      if (Number.isInteger(side.shots)) detail.append(node('small', name + ' · Shots on goal: ' + side.shots));
+      for (const g of side.goalies || []) {
+        const stats = [[g.against,'SA'],[g.saves,'SV'],[g.goals,'GA']].filter(([v]) => Number.isInteger(v))
+          .map(([v,label]) => v + ' ' + label);
+        if (Number.isInteger(g.saves) && g.against > 0 && g.saves <= g.against) stats.push((g.saves / g.against).toFixed(3) + ' SV%');
+        if (stats.length) detail.append(node('small', name + ' · ' + g.name + ' · ' + stats.join(' · ')));
+      }
+    }
+  }).catch(() => {});
+  return row;
+}
+function gameSection(title) {
+  const group = node('div', '', 'game-section'), content = node('div');
+  content.append(node('p','Loading…')); group.append(node('h4',title),content);
+  return {group,content};
+}
+function teamWidget(registration) {
+  const section = node('div','','team-widget');
+  const source = new URL('https://gamesheetstats.com/seasons/' + registration.season + '/ticker');
+  source.searchParams.set('filter[team]', registration.team);
+  const games = new URL(source.href.replace('/ticker?', '/games?'));
+  const frame = node('iframe');
+  frame.title = registration.name + ' · ' + registration.event + ' schedule and results';
+  frame.loading = 'lazy';
+  frame.src = source.href;
+  section.append(link(registration.event + ' · Open team schedule and box scores ↗', games.href), frame);
+  return section;
+}
+function favoriteCard(favorite, showActions = true) {
+  const card = node('article','','favorite-card');
+  const first = favorite.registrations[0];
+  const header = node('div','','card-head'), identity = node('div','','identity');
+  identity.append(node('h3',favorite.name), node('p',favorite.registrations.map(r => r.event).join(' · ')));
+  header.append(identity);
+  if (showActions) {
+    const controls = node('div','','actions');
+    controls.append(action('All Games', () => select(first)), action('Edit…', () => {
+      select(first); byId('save').focus();
+    }));
+    header.append(controls);
+  }
+  const upcoming = gameSection('Next scheduled game'), recent = gameSection('Recent finals');
+  if (showActions) card.append(header);
+  card.append(upcoming.group,recent.group);
+  Promise.allSettled(favorite.registrations.map(r => data('/api/team/' + r.season + '/' + r.team))).then(results => {
+    const boards = results.filter(r => r.status === 'fulfilled' && Array.isArray(r.value?.finals)).map(r => r.value);
+    const next = boards.map(b => b.next).filter(Boolean).sort((a,b) =>
+      Number(b.state === 'live')-Number(a.state === 'live') || Date.parse(a.time)-Date.parse(b.time))[0];
+    const finals = [...new Map(boards.flatMap(b => b.finals).map(g => [g.season+'/'+g.id,g])).values()]
+      .sort((a,b) => Date.parse(b.time)-Date.parse(a.time)).slice(0,3);
+    const missing = favorite.registrations.filter((_,i) =>
+      results[i].status !== 'fulfilled' || !Array.isArray(results[i].value?.finals));
+    if (!boards.length) {
+      upcoming.group.hidden = true;
+      recent.content.replaceChildren(node('p','Open the official box score for published shots and goalie stats.'));
+      if (showActions) for (const registration of missing) recent.content.append(teamWidget(registration));
+      return;
+    }
+    upcoming.content.replaceChildren(next ? gameLine(next,false) : node('p','No upcoming game listed.'));
+    recent.content.replaceChildren(...(finals.length ? finals.map(g => gameLine(g,true)) :
+      [node('p','No completed games listed.')]));
+    if (showActions) for (const registration of missing) recent.content.append(teamWidget(registration));
+  });
+  return card;
+}
+function showFinder(adding) {
+  byId('finder').hidden = false;
+  byId('finder-title').textContent = adding ? 'Add Favorite' : 'Find Scores';
+  byId('team-search').focus();
+}
+byId('find').addEventListener('click', () => showFinder(false));
+byId('add').addEventListener('click', () => showFinder(true));
+byId('first-favorite').addEventListener('click', () => showFinder(true));
+byId('close-finder').addEventListener('click', () => { byId('finder').hidden = true; byId('find').focus(); });
+byId('back-home').addEventListener('click', () => {
+  history.replaceState(null,'','/scores'); select(null,false);
+});
+byId('reload').addEventListener('click', () => location.reload());
+
 function groupFor(r) {
   return r && favorites.find(f => f.registrations.some(item => idOf(item) === idOf(r)));
 }
 
 function renderFavorites() {
   const owner = groupFor(selected);
-  byId('favorites').hidden = !favorites.length;
-  byId('favorite-list').replaceChildren(...favorites.map(f =>
-    teamButton(f.name, f.registrations.length > 1 ? f.registrations.length + ' competitions' : '',
-      () => select(f.registrations[0]), owner === f)));
+  byId('favorites').hidden = Boolean(selected) || !favorites.length;
+  byId('empty').hidden = Boolean(selected) || Boolean(favorites.length);
+  byId('favorite-list').replaceChildren(...(selected ? [] : favorites.map(f => favoriteCard(f))));
   if (!selected) return;
   byId('competition-control').hidden = !owner || owner.registrations.length < 2;
   byId('competition-list').replaceChildren(...(owner?.registrations || []).map(r =>
@@ -64,10 +181,13 @@ function renderFavorites() {
 
 function select(r, updateUrl = true) {
   selected = r;
+  byId('finder').hidden = true;
   byId('empty').hidden = Boolean(r);
   byId('selection').hidden = !r;
   byId('save-status').textContent = '';
+  if (!r) byId('games').removeAttribute('src');
   if (r) {
+    byId('team-summary').replaceChildren(favoriteCard({name: r.name, registrations:[r]}, false));
     byId('team-name').textContent = label(r);
     byId('competition').textContent = r.event;
     const url = new URL('https://gamesheetstats.com/seasons/' + r.season + '/games');
@@ -106,7 +226,7 @@ byId('save').addEventListener('click', () => {
 const query = new URLSearchParams(location.search);
 const wanted = query.get('season') + '/' + query.get('team');
 const stored = favorites.flatMap(f => f.registrations).find(r => idOf(r) === wanted);
-if (stored || (!query.has('team') && favorites.length)) select(stored || favorites[0].registrations[0], false);
+if (stored) select(stored, false);
 else renderFavorites();
 
 try {

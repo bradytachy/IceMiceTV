@@ -1,49 +1,17 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Scores · IceMiceTV</title>
-  <link rel="stylesheet" href="/r/__TAG__/style.css">
-  <link rel="stylesheet" href="/scores.css">
-  <script type="module" src="/scores.js"></script>
-</head>
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scores · IceMiceTV</title>
+<link rel="stylesheet" href="/shell.css"><link rel="stylesheet" href="/scores.css"><script type="module" src="/scores.js"></script></head>
 <body data-directory="/r/__TAG__/teams.json">
-  <header class="guide-brand">
-    <div class="brand"><img src="/r/__TAG__/mascot.png" width="52" height="52" alt="">
-      <div class="wordmark">IceMiceTV <span>by BR4DY</span></div>
-    </div>
-    <!-- navigation -->
-  </header>
-  <main class="scoreboard">
-    <aside>
-      <h1>Scores</h1>
-      <section id="favorites" hidden>
-        <h2>My teams</h2>
-        <div id="favorite-list"></div>
-      </section>
-      <label for="team-search">Find a team or competition</label>
-      <input id="team-search" type="search" placeholder="Team, division or tournament" autocomplete="off">
-      <p id="lookup-status" role="status">Loading the team directory…</p>
-      <div id="matches"></div>
-      <a href="https://www.gamesheetinc.com/stats" target="_blank" rel="noopener noreferrer">Search all of GameSheet</a>
-    </aside>
-    <section class="score-content" aria-label="Team scores">
-      <div id="empty" class="empty"><h2>Choose a team</h2><p>Open a registration to see its schedule, finals and published box scores.</p></div>
-      <div id="selection" hidden>
-        <div class="selection-head">
-          <div><h2 id="team-name"></h2><p id="competition"></p></div>
-          <a id="provider" target="_blank" rel="noopener noreferrer">Open in GameSheet</a>
-        </div>
-        <div class="score-controls">
-          <label id="competition-control" hidden>Competition<select id="competition-list"></select></label>
-          <label id="save-control" hidden>Save registration to<select id="save-to"></select></label>
-          <button id="save" type="button">Save team</button>
-        </div>
-        <p class="status" id="save-status" role="status"></p>
-        <iframe id="games" title="GameSheet team schedule, scores and box scores" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-      </div>
-    </section>
-  </main>
-</body>
-</html>
+<header class="guide-brand"><div class="brand"><img src="/r/__TAG__/mascot.png" width="38" height="38" alt=""><div class="wordmark">IceMiceTV <span>by BR4DY</span></div></div><!-- navigation --></header>
+<main class="scoreboard"><div class="scores-toolbar"><h1>Scores</h1><div class="actions">
+<button type="button" id="find">Find Scores</button><button type="button" id="add">Add Favorite…</button><button type="button" id="reload">Reload</button></div></div>
+<section id="finder" hidden><div class="card-head"><h2 id="finder-title">Find Scores</h2><button id="close-finder">Done</button></div>
+<label for="team-search">Find a team or competition</label><input id="team-search" type="search" placeholder="Team, division or tournament" autocomplete="off">
+<p id="lookup-status" role="status"></p><div id="matches"></div><a href="https://www.gamesheetinc.com/stats" target="_blank" rel="noopener noreferrer">Search all of GameSheet ↗</a></section>
+<section id="favorites" hidden><h2>Favorite teams</h2><div id="favorite-list"></div></section>
+<div id="empty" class="empty"><h2>No favorite teams yet</h2><p>Add a team to see its next scheduled game and recent finals here.</p><button id="first-favorite">Add Favorite…</button></div>
+<section id="selection" hidden><button id="back-home">‹ Favorite teams</button><div class="card-head"><div><h2 id="team-name"></h2><p id="competition"></p></div><a class="ui-button" id="provider" target="_blank" rel="noopener noreferrer">Open in GameSheet ↗</a></div>
+<div class="score-controls"><label id="competition-control" hidden>Competition <select id="competition-list"></select></label>
+<label id="save-control" hidden>Save registration to <select id="save-to"></select></label><button id="save" type="button">Save team</button></div>
+<p id="save-status" role="status"></p><div id="team-summary"></div><iframe id="games" title="GameSheet schedule, scores and box scores" referrerpolicy="strict-origin-when-cross-origin"></iframe></section>
+</main></body></html>

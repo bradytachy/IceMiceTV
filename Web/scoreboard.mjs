@@ -1,0 +1,70 @@
+const host = 'https://gamesheetstats.com';
+const integer = value => /^(0|[1-9]\d*)$/.test(String(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+
+async function publicJSON(url, fetchPublic, ttl) {
+  const response = await fetchPublic(url.href, {headers: {Accept: 'application/json', 'User-Agent': 'IceMiceTV-Web'},
+    redirect: 'error', signal: AbortSignal.timeout(7500),
+    cf: {cacheEverything: true, cacheTtlByStatus: {'200-299': ttl, '400-599': 0}}});
+  if (!response.ok) throw Error('GameSheet unavailable');
+  return response.json();
+}
+function gameRow(row, season, team) {
+  const id = integer(row.gameId ?? row.id);
+  if (!id || ![row.visitor?.id, row.home?.id].some(value => integer(value) === team) ||
+      !row.visitor?.title || !row.home?.title || !Number.isFinite(Date.parse(row.timeStampZulu))) return null;
+  const state = String(row.status).toLowerCase().replace(/[^a-z]/g,'');
+  const final = ['final','finalot','finalso','completed'].includes(state);
+  const live = ['live','inprogress'].includes(state);
+  if (!final && !live && !['upcoming','scheduled'].includes(state)) return null;
+  const awayGoals = integer(row.visitor.goals), homeGoals = integer(row.home.goals);
+  if (final && (awayGoals === null || homeGoals === null)) return null;
+  return {season, id, state: final ? 'final' : live ? 'live' : 'scheduled', time: row.timeStampZulu,
+    location: typeof row.location === 'string' ? row.location : '', away: row.visitor.title, home: row.home.title,
+    awayGoals, homeGoals};
+}
+async function teamBoard(season, team, fetchPublic) {
+  const now = Date.now();
+  async function page(past) {
+    const url = new URL('/api/unified-games/' + season, host);
+    const day = new Date(now + (past ? 1 : -1) * 86400000).toISOString().slice(0,10);
+    url.search = new URLSearchParams({team: String(team), order: past ? 'desc' : 'asc',
+      [past ? 'dateEnd' : 'dateStart']: day, limit: '100', offset: '0'});
+    const body = await publicJSON(url, fetchPublic, 120);
+    if (body?.status === 'error' || !Array.isArray(body?.data)) throw Error('Incomplete games response');
+    return body.data.map(row => gameRow(row, season, team)).filter(Boolean);
+  }
+  const rows = (await Promise.all([page(true),page(false)])).flat();
+  const games = [...new Map(rows.map(g => [g.id,g])).values()];
+  const finals = games.filter(g => g.state === 'final').sort((a,b) => Date.parse(b.time)-Date.parse(a.time)).slice(0,3);
+  const next = games.filter(g => g.state === 'live' || g.state === 'scheduled' && Date.parse(g.time) >= now)
+    .sort((a,b) => Number(b.state === 'live')-Number(a.state === 'live') || Date.parse(a.time)-Date.parse(b.time))[0] || null;
+  return {next, finals};
+}
+function shooting(side) {
+  if (!side || typeof side !== 'object') return null;
+  const raw = side.shotsOnGoal ?? side.shots;
+  const shots = integer(typeof raw === 'object' && raw ? raw.total : raw);
+  const roster = side.roster?.goalies;
+  const goalies = (Array.isArray(roster) ? roster : []).flatMap(player => {
+    const stats = player.stats || player;
+    const saves = integer(stats.saves), against = integer(stats.shotsAgainst), goals = integer(stats.goalsAgainst);
+    const name = player.name || [player.firstName,player.lastName].filter(Boolean).join(' ');
+    if (!name || [saves,against,goals].every(v => v === null)) return [];
+    return [{name, saves, against, goals}];
+  });
+  return {shots: shots === 0 && integer(side.goals) > 0 ? null : shots, goalies};
+}
+export async function scoreboardAPI(kind, season, id, fetchPublic) {
+  try {
+    let data;
+    if (kind === 'team') data = await teamBoard(season,id,fetchPublic);
+    else {
+      const url = new URL('/api/useBoxScore/getGameStats/' + season + '/games/' + id, host);
+      const result = await publicJSON(url,fetchPublic,1800);
+      const box = result.data || result;
+      if (!box.visitor || !box.home) throw Error('Incomplete box score');
+      data = {away: shooting(box.visitor), home: shooting(box.home)};
+    }
+    return Response.json(data, {headers:{'Cache-Control':'public, max-age=' + (kind === 'team' ? 60 : 900)}});
+  } catch { return Response.json({error:'GameSheet data unavailable'}, {status:503,headers:{'Cache-Control':'no-store'}}); }
+}
