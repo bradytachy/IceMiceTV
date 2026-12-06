@@ -31,8 +31,13 @@
 .scoreboard input {background:#252525;color:#eee;border:1px solid #575757;border-radius:6px;padding:6px 8px;min-width:0;width:100%}
 #matches {display:grid;max-height:17rem;overflow:auto;gap:4px}
 #matches:not(:empty) {margin-bottom:8px}
+.finder-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#manual-entry {margin-top:8px}
+#manual-entry summary {cursor:pointer;color:#b6d8df}
+#manual-status {color:var(--subtle);font-size:13px}
+#manual-status:empty {display:none}
 .team-choice {text-align:left}.team-choice small {display:block;color:#dedede}
-#lookup-status,#save-status,#edit-status,.empty p {color:var(--subtle);font-size:13px}
+#lookup-status,#save-status,#edit-status,#club-schedule-note,.empty p {color:var(--subtle);font-size:13px}
 :is(#save-status,#edit-status):empty {display:none}
 #selection .card-head {margin:10px 0}
 .score-controls {display:flex;align-items:center;flex-wrap:wrap;gap:7px}

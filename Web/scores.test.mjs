@@ -8,11 +8,13 @@ const resolver = await readFile(new URL('./public/rink-resolver.js', import.meta
 const html = await readFile(new URL('./public/scores.html', import.meta.url), 'utf8');
 const events = [{id: 17096, title: 'Sun Prairie', teams: [{name: 'SHAW', division: 'Pee Wee', id: 604602}]},
   {id: 16881, title: 'New Richmond', teams: [{name: 'SHAW', division: 'Squirt B', id: 602127}]}];
+const bundle = JSON.parse(await readFile(new URL('./public/bundled/v1.5.0/teams.json', import.meta.url), 'utf8'));
 class Element {
   constructor() { this.children = []; this.events = {}; this.value = ''; this.hidden = false; }
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children = items; this.value = items.find(item => item.selected)?.value ?? items[0]?.value ?? ''; }
   focus() {}
+  reset() {}
   removeAttribute(key) { delete this[key]; }
   setAttribute(key, value) { this[key] = value; }
   getAttribute(key) { return this[key] || null; }
@@ -23,15 +25,19 @@ async function browser({search = '', data = events, storage = new Map(), scores}
   const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const get = name => { assert.ok(elements.has(name), name); return elements.get(name); };
   const recorded = [];
+  const fetched = [];
   await vm.runInNewContext(resolver + '\n(async () => {' + script + '\n})()', {
     document: {body: {dataset: {directory: '/r/v1.5.0/teams.json'}}, getElementById: get, createElement: () => new Element()},
     Option: class { constructor(text, value, unused, selected) { Object.assign(this, {text, value, selected}); } },
-    fetch: async path => path.startsWith('/api/') && scores ? scores(path) :
-      data ? Response.json({events: data}) : new Response('', {status: 503}),
+    fetch: async path => {
+      fetched.push(path);
+      return path.startsWith('/api/') && scores ? scores(path) :
+        data ? Response.json({events: data}) : new Response('', {status: 503});
+    },
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     location: {search}, history: {replaceState: (a, b, url) => recorded.push(url)}, URL, URLSearchParams,
   });
-  return {get, recorded};
+  return {get, recorded, fetched};
 }
 test('search, open a box-score widget, deliberately group two registrations, switch and restore', async () => {
   const storage = new Map();
@@ -39,10 +45,10 @@ test('search, open a box-score widget, deliberately group two registrations, swi
   get('team-search').value = 'shaw';
   get('team-search').trigger('input');
   assert.equal(get('matches').children.length, 2);
-  get('matches').children[0].trigger('click');
+  get('matches').children.find(row => row.textContent.includes('Pee Wee')).trigger('click');
   assert.equal(new URL(get('games').src).searchParams.get('filter[team]'), '604602');
   get('save').trigger('click');
-  get('matches').children[1].trigger('click');
+  get('matches').children.find(row => row.textContent.includes('Squirt B')).trigger('click');
   get('save-to').value = '0';
   get('save').trigger('click');
   assert.equal(get('favorites').hidden, true);
@@ -57,6 +63,65 @@ test('search, open a box-score widget, deliberately group two registrations, swi
   restored.get('back-home').trigger('click');
   assert.equal(restored.get('favorites').hidden, false);
   assert.equal(restored.get('favorite-list').children.length, 1);
+});
+
+test('the real bundled finder ranks SHAW registrations and exposes division results beyond the first page', async () => {
+  const {get} = await browser({data:bundle.events});
+  const search = q => { get('team-search').value = q; get('team-search').trigger('input'); };
+  const rows = () => get('matches').children;
+  const showAll = () => { while (!get('more-matches').hidden) get('more-matches').trigger('click'); };
+  const match = (name, competition) => rows().find(r => r.textContent === name && r.children[0]?.textContent.includes(competition));
+  search('sHaW');
+  assert.ok(rows().slice(0,3).every(r => /^SHAW\b/.test(r.textContent)));
+  assert.equal(rows().filter(r => /^SHAW\b/.test(r.textContent)).length,3);
+  for (const query of ['SHAW Peewee A','SHAW Pee Wee A','shaw pee-wee a','Peewee A','Sun Prairie Groundhog']) {
+    search(query); showAll();
+    assert.ok(match('SHAW · Pee Wee','Groundhog Games'),query);
+  }
+  for (const query of ['SHAW Squirt B','Squirt B','SHAW 10UB','Squirt Joe Swanda']) {
+    search(query); showAll();
+    assert.ok(match('SHAW · Squirt B-WI, B2-MN','Swanda'),query);
+  }
+  search('SHAW Peewee C');
+  assert.equal(match('SHAW · Pee Wee','Groundhog Games'),undefined);
+  search('SHA');
+  showAll();
+  assert.ok(match('SHAW · Pee Wee','Groundhog Games'));
+});
+
+test('manual public team links work offline and can join or leave a favorite', async () => {
+  const key = 'icemicetv.web.score-teams.v1';
+  const storage = new Map();
+  const {get,fetched} = await browser({storage,data:null});
+  const enter = value => { get('manual-link').value = value; get('manual-team').trigger('submit'); };
+  get('add').trigger('click');
+  for (const bad of ['https://gamesheetstats.com.example/seasons/123/teams/789','https://person@gamesheetstats.com/seasons/123/teams/789',
+    'http://gamesheetstats.com/seasons/123/teams/789','https://gamesheetstats.com/seasons/123/games?filter[team]=7,8',
+    'https://gamesheetstats.com/seasons/123/games?filter[team]=7&filter[team]=8','https://gamesheetstats.com/seasons/123/games/789']) {
+    enter(bad);
+    assert.match(get('manual-status').textContent,/public GameSheet team link/);
+  }
+  enter('https://gamesheetstats.com/seasons/123/teams/789/preview');
+  assert.match(get('manual-status').textContent,/Enter a team name/);
+  get('manual-name').value = 'Example team'; get('manual-division').value = '12U A'; get('manual-competition').value = 'League season';
+  enter('https://gamesheetstats.com/seasons/123/teams/789/preview');
+  assert.equal(get('competition').textContent,'League season');
+  get('save').trigger('click');
+  get('link-competition').trigger('click');
+  get('manual-name').value = 'Example team';
+  get('manual-division').value = '12U A';
+  get('manual-competition').value = 'Second competition';
+  enter('https://next.gamesheetstats.com/seasons/345/games?filter%5Bteam%5D=678');
+  assert.equal(get('save-to').value,'0');
+  get('save').trigger('click');
+  assert.deepEqual(JSON.parse(storage.get(key))[0].registrations.map(r => [r.season,r.team]),[[123,789],[345,678]]);
+  get('save').trigger('click');
+  assert.deepEqual(JSON.parse(storage.get(key))[0].registrations.map(r => r.team),[789]);
+  const reloaded = await browser({search:'?season=123&team=789',storage,data:null});
+  assert.equal(reloaded.get('team-name').textContent,'Example team · 12U A');
+  reloaded.get('save').trigger('click');
+  assert.deepEqual(JSON.parse(storage.get(key)),[]);
+  assert.ok(fetched.every(path => path.startsWith('/')));
 });
 
 test('favorite card offers the team-filtered official ticker when the summary feed is unavailable', async () => {
@@ -104,4 +169,44 @@ test('cards show divisions, separate goalie fields, real zero, missing and unava
   get('edit-favorite').trigger('submit');
   assert.match(words(get('favorite-list')), /Renamed preview team Club schedule/);
   assert.equal(JSON.parse(storage.get('icemicetv.web.score-teams.v1'))[0].clubScheduleURL,'https://example.org/team/2/games');
+});
+
+test('legacy club links survive; club time zone persists without fetching Crossbar', async () => {
+  const key = 'icemicetv.web.score-teams.v1';
+  const original = [{name:'Example team',clubScheduleURL:'https://club.example/team/42/games',registrations:[
+    {season:1,team:2,name:'Example team',division:'U12',event:'Regular season'},
+    {season:3,team:4,name:'Example team',division:'U12',event:'Tournament'}]}];
+  const storage = new Map([[key, JSON.stringify(original)]]);
+  const openEdit = get => get('favorite-list').children[0].children[0].children[1].children.at(-1).trigger('click');
+  const {get, fetched} = await browser({storage,data:null});
+  assert.equal(get('favorite-list').children[0].children[0].children[1].children[0].href,original[0].clubScheduleURL);
+  openEdit(get);
+  assert.equal(get('club-time-zone').value,'');
+  assert.deepEqual(JSON.parse(storage.get(key)),original);
+  get('club-time-zone').value = 'America/Not_A_Zone';
+  get('edit-favorite').trigger('submit');
+  assert.match(get('edit-status').textContent,/valid club time zone/);
+  assert.deepEqual(JSON.parse(storage.get(key)),original);
+  get('club-time-zone').value = 'America/Chicago';
+  for (const invalid of ['http://club.example/team/42/games','https://account@club.example/team/42/games',
+    'https://club.example:8443/team/42/games','https://127.0.0.1/team/42/games','https://[::1]/team/42/games',
+    'https://host.internal/team/42/games','https://club.example/team/42/calendar',
+    'https://club.example/team/42/games?token=not-a-real-secret','https://club.example/extra/../team/42/games',
+    'https://club.example/team/42/games#calendar']) {
+    get('club-schedule').value = invalid;
+    get('edit-favorite').trigger('submit');
+    assert.match(get('edit-status').textContent,/public HTTPS/);
+    assert.deepEqual(JSON.parse(storage.get(key)),original);
+  }
+  get('club-schedule').value = 'https://CLUB.example:443/team/42/';
+  get('edit-favorite').trigger('submit');
+  assert.deepEqual(JSON.parse(storage.get(key)),[{...original[0],clubTimeZone:'America/Chicago'}]);
+  const reloaded = await browser({storage,data:null});
+  openEdit(reloaded.get);
+  assert.equal(reloaded.get('club-time-zone').value,'America/Chicago');
+  assert.equal(reloaded.get('club-schedule').value,original[0].clubScheduleURL);
+  reloaded.get('club-schedule').value = '';
+  reloaded.get('edit-favorite').trigger('submit');
+  assert.deepEqual(JSON.parse(storage.get(key)),[{name:original[0].name,registrations:original[0].registrations}]);
+  assert.ok([...fetched,...reloaded.fetched].every(path => /^\/(?:r|api\/team)\//.test(path)));
 });

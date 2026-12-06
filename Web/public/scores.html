@@ -8,13 +8,22 @@
 <div class="scores-scroll">
 <section id="finder" hidden><div class="card-head"><h2 id="finder-title">Find Scores</h2><button id="close-finder">Done</button></div>
 <label for="team-search">Find a team or competition</label><input id="team-search" type="search" placeholder="Team, division or tournament" autocomplete="off">
-<p id="lookup-status" role="status"></p><div id="matches"></div><a href="https://www.gamesheetinc.com/stats" target="_blank" rel="noopener noreferrer">Search all of GameSheet ↗</a></section>
+<p id="lookup-status" role="status"></p><div id="matches"></div>
+<div class="finder-actions"><button id="more-matches" type="button" hidden>Show more registrations</button><a href="https://www.gamesheetinc.com/stats" target="_blank" rel="noopener noreferrer">Search all of GameSheet ↗</a></div>
+<details id="manual-entry"><summary>Enter a GameSheet team link…</summary>
+<form id="manual-team"><label>Public GameSheet team link <input required type="url" maxlength="1024" id="manual-link" placeholder="https://gamesheetstats.com/seasons/123/teams/456"></label>
+<label>Team name (required if not in the directory) <input maxlength="120" id="manual-name"></label>
+<label>Division (optional) <input maxlength="120" id="manual-division"></label>
+<label>Competition (optional) <input maxlength="120" id="manual-competition"></label>
+<button type="submit">Use this registration</button><p id="manual-status" role="status"></p></form></details></section>
 <section id="favorites" hidden><h2>Favorite teams</h2><div id="favorite-list"></div></section>
 <div id="empty" class="empty"><h2>No favorite teams yet</h2><p>Add a team to see its next scheduled game and recent finals here.</p><button id="first-favorite">Add Favorite…</button></div>
 <section id="selection" hidden><button id="back-home">‹ Favorite teams</button><div class="card-head"><div><h2 id="team-name"></h2><p id="competition"></p></div><a class="ui-button" id="provider" target="_blank" rel="noopener noreferrer">Open in GameSheet ↗</a></div>
 <form id="edit-favorite" hidden>
 <label>Team name <input id="favorite-name" required maxlength="120"></label>
 <label>Public Crossbar team schedule (optional) <input id="club-schedule" type="url" maxlength="1024" placeholder="https://club.example/team/123/games"></label>
+<label>Club time zone (optional) <input id="club-time-zone" maxlength="100" placeholder="America/Chicago" spellcheck="false" aria-describedby="club-schedule-note"></label>
+<p id="club-schedule-note">The browser saves the official link and time zone on this device. It does not import Crossbar games.</p>
 <div class="actions"><button type="button" id="cancel-edit">Cancel</button><button type="submit">Save changes</button></div>
 <p id="edit-status" role="status"></p>
 </form>

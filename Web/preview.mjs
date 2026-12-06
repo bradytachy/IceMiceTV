@@ -19,6 +19,8 @@ const seed = `<script>if (!sessionStorage.getItem('icemicetv.preview-seeded')) {
   }))))});
   sessionStorage.setItem('icemicetv.preview-seeded', '1');
 }</script>`;
+const offlineNote = '<p style="padding:6px 12px;margin:0;background:#e8eff1;color:#10243a">Local preview · Real bundled team directory · Live feeds disabled</p>';
+const demoNote = '<p style="padding:6px 12px;margin:0;background:#e8eff1;color:#10243a">Local demo · Scores and schedules for the preview teams are synthetic · Team finder uses the bundled directory</p>';
 
 const iso = days => new Date(Date.now() + days * 86400000).toISOString();
 function previewFeed(rawURL) {
@@ -55,8 +57,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${server.address().port}`);
     const response = await serve(new Request(url, {method:req.method}), env, previewFeed, null);
     res.writeHead(response.status, Object.fromEntries(response.headers));
-    if (demo && req.method === 'GET' && ['/', '/watch', '/scores'].includes(url.pathname) && response.ok) {
-      res.end((await response.text()).replace(/(<body\b[^>]*>)/i, '$1' + seed));
+    if (req.method === 'GET' && ['/', '/watch', '/scores'].includes(url.pathname) && response.ok) {
+      const html = await response.text();
+      const content = demo ? html.replace(/(<body\b[^>]*>)/i, '$1' + seed) : html;
+      res.end(content.replace(/<\/header>/i, '$&' + (demo ? demoNote : offlineNote)));
     } else res.end(Buffer.from(await response.arrayBuffer()));
   } catch {
     if (!res.headersSent) res.writeHead(500, {'Content-Type':'text/plain; charset=utf-8'});
