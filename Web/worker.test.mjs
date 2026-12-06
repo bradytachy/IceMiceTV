@@ -70,6 +70,10 @@ test('release asset allowlist, browser-only controls and HEAD requests', async (
   assert.equal(await (await serve(request('/r/v1.5.0/style.css', 'HEAD'), env, mock, null)).text(), '');
   assert.equal((await serve(request('/r/main/app.js'), env, mock, null)).status, 404);
   assert.equal((await serve(request('/r/v1.5.0/update.py'), env, mock, null)).status, 404);
+  const stylesheet = await serve(request('/r/v1.7.1/theme/rink.css'), env, mock, null);
+  assert.match(stylesheet.headers.get('Content-Type'), /text\/css/);
+  assert.ok(fetched.includes(source + 'v1.7.1/Resources/web/theme/rink.css'));
+  assert.equal((await serve(request('/r/v1.5.0/%2e%2e%2fupdate.js'), env, mock, null)).status, 404);
   assert.equal((await serve(request('/screen/1/860', 'POST'), env, mock, null)).status, 405);
 });
 

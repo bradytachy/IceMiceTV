@@ -20,5 +20,7 @@ jobs:
           persist-credentials: false
       - name: Check release selection, saved teams and linked competitions
         run: node --test Web/*.test.mjs
+      - name: Validate the Cloudflare deployment bundle
+        run: npx --yes wrangler@4.171.0 deploy --dry-run --config Web/wrangler.jsonc --outdir "$RUNNER_TEMP/ice-worker"
       - name: Open the published guide and Scores in Chromium
         run: node Web/check-live.mjs

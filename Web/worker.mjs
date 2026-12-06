@@ -2,13 +2,19 @@ const repository = 'bradytachy/IceMiceTV';
 const github = 'https://github.com/' + repository;
 const tagPattern = /^v\d+\.\d+\.\d+$/;
 const minute = 60_000;
-const releasedAssets = new Map([
-  ['app.js', ['web/app.js', 'text/javascript; charset=utf-8']],
-  ['style.css', ['web/style.css', 'text/css; charset=utf-8']],
-  ['mascot.png', ['web/mascot.png', 'image/png']],
-  ['catalog.js', ['data/catalog.js', 'text/javascript; charset=utf-8']],
-  ['teams.json', ['data/gamesheet-teams.json', 'application/json; charset=utf-8']],
+const mediaTypes = new Map([
+  ['js', 'text/javascript; charset=utf-8'], ['mjs', 'text/javascript; charset=utf-8'],
+  ['css', 'text/css; charset=utf-8'], ['json', 'application/json; charset=utf-8'],
+  ['png', 'image/png'], ['webp', 'image/webp'], ['jpeg', 'image/jpeg'], ['jpg', 'image/jpeg'],
+  ['svg', 'image/svg+xml'], ['ico', 'image/x-icon'], ['woff', 'font/woff'], ['woff2', 'font/woff2'],
 ]);
+function releaseAsset(name) {
+  const type = mediaTypes.get(name.split('.').pop().toLowerCase());
+  if (!type) return null;
+  if (name === 'catalog.js') return ['data/catalog.js', type];
+  if (name === 'teams.json') return ['data/gamesheet-teams.json', type];
+  return ['web/' + name, type];
+}
 
 function textResponse(body, status = 200, type = 'text/plain; charset=utf-8', extra = {}) {
   return new Response(body, {status, headers: {
@@ -79,9 +85,10 @@ async function route(request, env, fetchPublic, cache) {
   if (pathname === '/scores.js' || pathname === '/scores.css') {
     return env.ASSETS.fetch(new Request(new URL(pathname, origin)));
   }
-  const match = pathname.match(/^\/r\/(v\d+\.\d+\.\d+)\/([\w.-]+)$/);
-  if (match && releasedAssets.has(match[2])) {
-    const [path, type] = releasedAssets.get(match[2]);
+  const match = pathname.match(/^\/r\/(v\d+\.\d+\.\d+)\/((?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[\w]+)$/);
+  const asset = match && releaseAsset(match[2]);
+  if (asset) {
+    const [path, type] = asset;
     const upstream = await taggedFile(match[1], path, fetchPublic);
     if (!upstream.ok) return textResponse('Release asset unavailable.', upstream.status === 404 ? 404 : 502);
     return textResponse(upstream.body, 200, type, {'Cache-Control': 'public, max-age=86400'});
