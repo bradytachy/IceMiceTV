@@ -6,6 +6,8 @@ Watch two LiveBarn games in one fullscreen window on your Mac. Choose either fee
 
 **[Download IceMiceTV 1.5.0 for Apple Silicon](https://github.com/bradytachy/IceMiceTV/releases/download/v1.5.0/IceMiceTV-1.5.0-macOS.zip)** · [Install on your Mac](#install-on-your-mac) · [SHA-256 checksum](https://github.com/bradytachy/IceMiceTV/releases/download/v1.5.0/IceMiceTV-1.5.0-macOS.zip.sha256) · [Source code for 1.5.0](https://github.com/bradytachy/IceMiceTV/tree/v1.5.0)
 
+[Browser edition and custom-domain setup](Web/README.md)
+
 ## Fullscreen layouts
 
 Watch hockey and basketball at the same time. Select a thumbnail to see the full screenshot.

@@ -1,0 +1,33 @@
+[hidden] { display: none !important; }
+body { height: auto; min-height: 100vh; overflow: auto; }
+.scoreboard { display: grid; grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr); gap: 2rem; width: 100%; max-width: 90rem; box-sizing: border-box; padding: 1.75rem clamp(1rem, 3vw, 3rem); }
+.scoreboard h1 { font: 700 2rem/1.12 system-ui, sans-serif; margin: 0 0 1.5rem; }
+.scoreboard h2 { font-size: 1.25rem; }
+.scoreboard aside { min-width: 0; }
+.scoreboard aside section, .score-content { display: block; }
+.scoreboard aside section { margin-bottom: 1.4rem; }
+.scoreboard input, .scoreboard select { width: 100%; box-sizing: border-box; }
+.scoreboard a { font-weight: 600; text-underline-offset: .18em; }
+.score-links a[aria-current] { text-decoration-thickness: 2px; text-decoration-color: #f28c32; }
+#lookup-status, .status, #competition { font-size: .9rem; color: #425766; }
+#matches, #favorite-list { display: grid; gap: .35rem; margin: .5rem 0 1rem; }
+#matches { max-height: 23rem; overflow: auto; }
+#matches:empty { margin: 0; }
+.team-choice { text-align: left; width: 100%; padding: .55rem .75rem; line-height: 1.25; }
+.team-choice small { font-size: .82rem; font-weight: 400; margin-top: .25rem; }
+.team-choice[aria-pressed="true"] { border-color: #266783; background: #e0eef7; }
+.score-content { min-width: 0; align-self: start; background: white; border: 1px solid #ccd7df; border-radius: 12px; padding: 1rem; }
+.selection-head, .score-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; }
+.selection-head { justify-content: space-between; }
+#competition { margin: .3rem 0; }
+.score-controls { margin: 1rem 0 .55rem; align-items: flex-end; }
+.score-controls label { flex: 1 1 12rem; max-width: 28rem; min-width: 0; }
+.score-controls button { width: auto; }
+.status:empty { margin: 0; }
+#games { width: 100%; min-height: 40rem; height: 74vh; border: 0; border-top: 1px solid #d4dfe5; }
+.empty { padding: clamp(.5rem, 5vw, 3rem); }
+@media (max-width: 750px) {
+  .scoreboard { grid-template-columns: 1fr; gap: 1rem; padding: 1rem; }
+  #matches { max-height: 14rem; }
+  #games { min-height: 34rem; }
+}

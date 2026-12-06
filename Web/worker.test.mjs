@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {serve} from './worker.mjs';
+
+const site = 'https://icemicetv.bradytachy.com';
+const source = 'https://raw.githubusercontent.com/bradytachy/IceMiceTV/refs/tags/';
+const latest = 'https://api.github.com/repos/bradytachy/IceMiceTV/releases/latest';
+const guide = await readFile(new URL('../Resources/web/index.html', import.meta.url), 'utf8');
+const env = {ASSETS: {async fetch(request) {
+  const name = new URL(request.url).pathname.slice(1);
+  return new Response(await readFile(new URL('./public/' + name, import.meta.url)));
+}}};
+function release(tag) {
+  const file = 'IceMiceTV-' + tag.slice(1) + '-macOS.zip';
+  return {tag_name: tag, published_at: '2026-12-05T23:17:54Z', draft: false, prerelease: false,
+    assets: [file, file + '.sha256'].map(name => ({name, state: 'uploaded'}))};
+}
+function upstream(info) {
+  return async url => {
+    if (url === latest) return Response.json(info);
+    if (url.startsWith(source) && url.endsWith('/web/index.html')) return new Response(guide);
+    return new Response('missing', {status: 404});
+  };
+}
+const request = (path, method = 'GET') => new Request(site + path, {method});
+
+test('venue guide pins relative assets and the Mac download to one published version', async () => {
+  for (const version of ['1.5.0', '1.11.2']) {
+    const tag = 'v' + version;
+    const response = await serve(request('/'), env, upstream(release(tag)), null);
+    const html = await response.text();
+    assert.equal(response.headers.get('X-IceMiceTV-Release'), tag);
+    assert.ok(html.includes('<base href="/r/' + tag + '/">'));
+    assert.ok(html.includes('/releases/download/' + tag + '/IceMiceTV-' + version + '-macOS.zip'));
+    assert.match(html, /href="\/scores"/);
+    assert.match(html, /id="query"/);
+    assert.match(html, /src="app.js"/);
+  }
+});
+
+test('incomplete releases, drafts and prereleases never become the active release', async () => {
+  const r = release('v2.0.0');
+  for (const info of [{...r, prerelease: true}, {...r, draft: true}, {...r, published_at: null},
+    {...r, tag_name: 'main'}, {...r, assets: r.assets.slice(0, 1)}]) {
+    assert.equal((await serve(request('/version.json'), env, upstream(info), null)).status, 503);
+  }
+  const result = await serve(request('/version.json'), env, upstream(r), null);
+  assert.deepEqual(await result.json(), {tag: 'v2.0.0', release: 'https://github.com/bradytachy/IceMiceTV/releases/tag/v2.0.0'});
+});
+
+test('cached discovery retains the last good release on an outage and advances on recovery', async () => {
+  let entry;
+  const cache = {async match() { return entry?.clone(); }, async put(key, value) { entry = value; }};
+  const current = async (fetch) => (await (await serve(request('/version.json'), env, fetch, cache)).json()).tag;
+  assert.equal(await current(upstream(release('v1.5.0'))), 'v1.5.0');
+  assert.equal(await current(() => { throw Error(); }), 'v1.5.0');
+  entry = Response.json({tag: 'v1.5.0', checkedAt: 0});
+  assert.equal(await current(upstream({...release('v1.6.0'), assets: []})), 'v1.5.0');
+  assert.equal(await current(upstream(release('v1.6.0'))), 'v1.6.0');
+});
+
+test('release asset allowlist, browser-only controls and HEAD requests', async () => {
+  const fetched = [];
+  const mock = async url => { fetched.push(url); return new Response('fixture'); };
+  const result = await serve(request('/r/v1.5.0/catalog.js'), env, mock, null);
+  assert.match(result.headers.get('Content-Type'), /javascript/);
+  assert.deepEqual(fetched, [source + 'v1.5.0/Resources/data/catalog.js']);
+  assert.deepEqual(await (await serve(request('/viewer.json'), env, mock, null)).json(), {mac: false});
+  assert.equal(await (await serve(request('/r/v1.5.0/style.css', 'HEAD'), env, mock, null)).text(), '');
+  assert.equal((await serve(request('/r/main/app.js'), env, mock, null)).status, 404);
+  assert.equal((await serve(request('/r/v1.5.0/update.py'), env, mock, null)).status, 404);
+  assert.equal((await serve(request('/screen/1/860', 'POST'), env, mock, null)).status, 405);
+});
+
+test('Scores uses the release team directory and a browser-local favorites interface', async () => {
+  const response = await serve(request('/scores?season=17096&team=604602'), env, upstream(release('v1.5.0')), null);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /data-directory="\/r\/v1.5.0\/teams.json"/);
+  assert.match(html, /id="competition-list"/);
+  assert.doesNotMatch(html, /__TAG__|<!-- navigation -->/);
+  assert.equal((await serve(request('/scores.js'), env, upstream(release('v1.5.0')), null)).status, 200);
+});

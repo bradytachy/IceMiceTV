@@ -1,0 +1,24 @@
+name: Check browser edition
+on:
+  push:
+    branches: [main]
+    paths: ['Web/**', 'Resources/web/**', 'Resources/data/**', '.github/workflows/web.yml']
+  pull_request:
+    paths: ['Web/**', 'Resources/web/**', 'Resources/data/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check release selection, saved teams and linked competitions
+        run: node --test Web/*.test.mjs
+      - name: Open the published guide and Scores in Chromium
+        run: node Web/check-live.mjs
