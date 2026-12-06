@@ -54,6 +54,11 @@ test('published v1.6.0 uses its actual tagged Guide assets with the approved Wor
   const read = input => serve(new Request(input),env,fetchPublic,null);
   const {tag: servedTag} = await checkSite(site, read);
   assert.equal(servedTag,tag);
+  const directory = await read(site + '/r/v1.6.0/teams.json');
+  assert.deepEqual(Buffer.from(await directory.arrayBuffer()), resources.get('data/gamesheet-teams.json'));
+  const fallback = await read(site + '/r/v1.5.0/teams.json');
+  assert.deepEqual(Buffer.from(await fallback.arrayBuffer()),
+    await readFile(new URL('./public/bundled/v1.5.0/teams.json', import.meta.url)));
   const scores = await (await read(site + '/scores?demo=1')).text();
   assert.match(scores,/data-directory="\/r\/v1\.6\.0\/teams\.json"/);
   assert.doesNotMatch(scores,/preview-seeded|Preview Harbor|Local demo/);

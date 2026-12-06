@@ -1,5 +1,13 @@
 # IceMiceTV development log
 
+## December 6, 2026 — v1.6.0 catalog merge
+
+Preserved the publication-stop record in `3a31d7e`, fetched only `main`, and verified that its only change since `065b0cd` was automated catalog refresh `5411446`. Merged both histories at `508498c`; all approved release checkpoints remain ancestors. The December 6 catalog still contains 113 competitions and 2,011 registrations. The refresh changed one team label, removed no registrations, and retained both priority public IDs. Strict field, ID, date, label and contact/credential-pattern checks passed; the schema contains no roster or player fields. No application code, provider integration or v1.5.0 fallback assets changed. The publication runbook now points to the separate rebuilt artifacts; the earlier ZIP is retained.
+
+Rebuilt once using `package.sh`. New artifacts: `dist/v1.6.0/catalog-refresh/IceMiceTV-1.6.0-macOS.zip` and its `.zip.sha256`; SHA-256 `9032ea1b3936a7b3614633127b15b3b699179cecd11d6c9af713f2ef40db8c8e`. Passed archive and checksum validation, strict extracted signature, arm64, version 1.6.0/build 160, installer `--version`, and byte comparison of the packaged refreshed catalog. All 13 Python checks passed with the new bundle, including installer rollback in a disposable home. Native favorites/catalog, Watch and fixture Scores passed; 29 web tests, shared Guide/Scores checks, offline Chromium and Wrangler dry run passed. The release-selector test verifies that v1.6.0 reads the updated directory and v1.5.0 keeps its bundled fallback.
+
+Remote `main` was still `5411446`, a fast-forward ancestor of the corrective release branch, with no remote v1.6.0 tag. Ready to resume Step 46 only after approval and a fresh remote-conflict check. No push, publication, deployment, DNS, release tag or installed-app changes.
+
 ## December 6, 2026 — GitHub publication stopped at preflight
 
 Step 46 was authorized for the exact local commit `3b6fdb6`. Preflight verified the ZIP against the approved SHA-256 and checked archive integrity; the source diff review found no credential-format or private-file candidates. Local checkout was clean before this log entry, and no v1.6.0 tag or GitHub release existed.

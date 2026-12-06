@@ -1,21 +1,22 @@
 # v1.6.0 release runbook
 
-These are separate steps. Run each only after its approval. Use the approved release-preparation checkout, not an older branch or an uncommitted worktree. The ZIP and checksum are generated locally in `dist/v1.6.0/` and are uploaded as release assets, not committed to Git.
+These are separate steps. Run each only after its approval. Use the approved release checkout that includes the merged GameSheet catalog refresh, not an older branch or an uncommitted worktree. Upload the rebuilt ZIP and checksum from `dist/v1.6.0/catalog-refresh/`; the earlier artifacts in `dist/v1.6.0/` are retained but superseded. Neither set is committed to Git.
 
 ## 46. Publish source and Mac release
 
-From the repository root with an authenticated `gh` session, confirm `origin` is `bradytachy/IceMiceTV`, `HEAD` is the approved release-preparation commit, and the local and remote **v1.6.0** tag and remote release do not exist. Recheck remote `main` and stop if it diverged. Verify the ZIP checksum before sending it.
+From the repository root with an authenticated `gh` session, confirm `origin` is `bradytachy/IceMiceTV`, `HEAD` is the approved release commit, and the local and remote **v1.6.0** tag and remote release do not exist. Recheck remote `main`; stop if its tip is not the reviewed `5411446` or is not an ancestor of `HEAD`. Verify the rebuilt ZIP against SHA-256 `9032ea1b3936a7b3614633127b15b3b699179cecd11d6c9af713f2ef40db8c8e` before sending it.
 
 ```sh
 git status --short --branch
 git ls-remote origin refs/heads/main refs/tags/v1.6.0
-(cd dist/v1.6.0 && shasum -a 256 -c IceMiceTV-1.6.0-macOS.zip.sha256)
+(cd dist/v1.6.0/catalog-refresh && shasum -a 256 -c IceMiceTV-1.6.0-macOS.zip.sha256)
 git push origin HEAD:refs/heads/main
 git tag -a v1.6.0 -m 'IceMiceTV 1.6.0' HEAD
 git push origin refs/tags/v1.6.0
 gh release create v1.6.0 --repo bradytachy/IceMiceTV --verify-tag --draft \
   --title 'IceMiceTV 1.6.0' --notes-file docs/releases/v1.6.0.md \
-  dist/v1.6.0/IceMiceTV-1.6.0-macOS.zip dist/v1.6.0/IceMiceTV-1.6.0-macOS.zip.sha256
+  dist/v1.6.0/catalog-refresh/IceMiceTV-1.6.0-macOS.zip \
+  dist/v1.6.0/catalog-refresh/IceMiceTV-1.6.0-macOS.zip.sha256
 gh release view v1.6.0 --repo bradytachy/IceMiceTV --json isDraft,tagName,assets
 ```
 
